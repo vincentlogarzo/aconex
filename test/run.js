@@ -101,6 +101,19 @@ const server = http.createServer(async (req, res) => {
   if (u.pathname === `${P}/1/register/77`) return reply(200, PDF, { 'Content-Disposition': 'attachment; filename="D-1.pdf"' });
   if (u.pathname === `${P}/1/register/81`) return reply(200, PDF, { 'Content-Disposition': 'attachment; filename="e.pdf"' });
   if (u.pathname === `${P}/1/register/78`) return reply(400, err('CANNOT_DOWNLOAD_EMPTY_DOCUMENT'));
+  // Workflows, as in Oracle's Workflows API guide. Without the workflow header the mock refuses.
+  if (u.pathname.startsWith(`${P}/1/workflows`)) {
+    if (u.pathname.endsWith('/download')) { m.files++; return reply(200, PDF, { 'Content-Disposition': 'attachment; filename="review-notes.pdf"' }); }
+    if (!/application\/vnd\.aconex\.workflow\.v1\+xml/.test(req.headers.accept || '')) return reply(404, err('URL_UNKNOWN'));
+    if (u.pathname.endsWith('/supplementary-files')) {
+      return u.pathname.includes('/9002/') ? reply(401, err('UNAUTHORIZED_USER')) : reply(200, '<?xml version="1.0"?><WorkflowSupplementaryFiles><TotalCount>1</TotalCount><SupplementaryFile><SupplementaryFileId>7001</SupplementaryFileId><FileName>review-notes.pdf</FileName><FileType>pdf</FileType></SupplementaryFile></WorkflowSupplementaryFiles>');
+    }
+    m.wf = u;
+    const wf = (id, no, doc, rev, track, step) => `<Workflow WorkflowId="${id}"><Assignees><Assignee><OrganizationId>3</OrganizationId><OrganizationName>Builder Co</OrganizationName><Name>Tim Jones</Name><UserId>501</UserId></Assignee></Assignees><Comments></Comments><DateCompleted></DateCompleted><DateDue>2026-12-10T00:00:00.000Z</DateDue><DateIn>2026-12-01T00:00:00.000Z</DateIn><DaysLate>${step === 'Overdue' ? 3 : 0}</DaysLate><DocumentNumber>${doc}</DocumentNumber><DocumentRevision>${rev}</DocumentRevision><DocumentTitle>Door &amp; frame</DocumentTitle><DocumentTrackingId>${track}</DocumentTrackingId><DocumentVersion>1</DocumentVersion><Duration>1.0</Duration><FileName>${doc}.pdf</FileName><FileSize>27</FileSize><Initiator><OrganizationId>4</OrganizationId><OrganizationName>Tower Co</OrganizationName><Name>Ann Lee</Name><UserId>502</UserId></Initiator><OriginalDueDate>2026-12-10T00:00:00.000Z</OriginalDueDate><ReasonForIssue>Issued for Approval</ReasonForIssue><StepName>${step === 'Forecast' ? 'Step 2' : 'Step 1'}</StepName><StepOutcome>Pending Action</StepOutcome><StepStatus>${step}</StepStatus><WorkflowName>Design review</WorkflowName><WorkflowNumber>${no}</WorkflowNumber><WorkflowStatus>In Progress</WorkflowStatus><WorkflowTemplate>Two step</WorkflowTemplate></Workflow>`;
+    let flows = [wf(9001, 'WF-000031', 'D-1', 'B', 5, 'Overdue'), wf(9003, 'WF-000031', 'D-1', 'B', 5, 'Forecast'), wf(9002, 'WF-000032', 'X-9', 'A', 99, 'Current')];
+    if (u.pathname.endsWith('/search')) flows = flows.filter((w) => u.searchParams.get('workflow_number').split(',').some((n) => w.includes(`<WorkflowNumber>${n}<`)));
+    return reply(200, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><WorkflowSearch TotalResultsOnPage="${flows.length}" TotalResults="${flows.length}" TotalPages="1" PageSize="${u.searchParams.get('page_size')}" CurrentPage="${u.searchParams.get('page_number')}"><SearchResults>${flows.join('')}</SearchResults></WorkflowSearch>`);
+  }
   return reply(400, err('PROJECT_NOT_FOUND'));
 });
 
@@ -141,7 +154,7 @@ const test = async (name, fn) => { await fn(); passed++; console.log(`ok   ${nam
     const r = await c.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } });
     assert.equal(r.result.serverInfo.name, 'aconex');
     assert.match(r.result.instructions, /make sure which Aconex project the user means, before anything else/);
-    assert.equal((await c.rpc('tools/list')).result.tools.length, 22);
+    assert.equal((await c.rpc('tools/list')).result.tools.length, 24);
     assert.equal((await c.rpc('nope')).error.code, -32601);
   });
   await test('new computer is told to sign in', async () => {
@@ -535,8 +548,46 @@ const test = async (name, fn) => { await fn(); passed++; console.log(`ok   ${nam
     assert.deepEqual(r.counts, { 'Mail response overdue': 27, 'Document review waiting for me': 1 });
     assert.equal(r.items[0].number, 'WF-2');
     assert.equal(r.items[1].mailId, '10');
+    assert.match(r.next, /aconex_search_workflows.*aconex_download_workflow_files/);
     const all = await c.call('aconex_waiting_on_me', { all_projects: true });
     assert.deepEqual(all.projects.map((p) => p.project), ['Tower & Park']);
+  });
+  await test('workflows: read only, searched by status, organization and number, files saved per workflow', async () => {
+    const posts = m.posts.length;
+    const s = await c.call('aconex_search_workflows', { status: 'current', organization: 'assigned_to_us', updated_after: '2026-12-01', page_size: 25 });
+    assert.equal(m.wf.pathname, '/api/projects/1/workflows/current/assigned-to/us');
+    assert.equal(m.wf.searchParams.get('updated_after'), '2026-12-01T00:00:00Z');
+    assert.equal(m.wf.searchParams.get('page_size'), '25');
+    assert.equal(s.total, 3);
+    const w = s.workflows[0];
+    assert.equal(w.number, 'WF-000031');
+    assert.equal(w.stepStatus, 'Overdue');
+    assert.equal(w.daysLate, 3);
+    assert.deepEqual(w.assignees, ['Tim Jones (Builder Co)']);
+    assert.equal(w.initiator, 'Ann Lee (Tower Co)');
+    assert.deepEqual(w.document, { number: 'D-1', revision: 'B', title: 'Door & frame', version: '1', trackingId: '5', fileName: 'D-1.pdf', fileSize: 27 });
+    assert.equal(w.originalDue, undefined);
+    assert.deepEqual((await c.call('aconex_search_workflows', { overdue_only: true })).overdue.map((x) => x.workflowId), ['9001']);
+    assert.match((await c.call('aconex_search_workflows', { workflow_numbers: ['WF-1'], status: 'current' })).error, /cannot be combined/);
+    assert.match((await c.call('aconex_search_workflows', { workflow_numbers: ['WF 1'] })).error, /not in the right format/);
+    assert.match((await c.call('aconex_search_workflows', { updated_after: '2026-02-31' })).error, /not a real date/);
+    // Downloads: the document once although it is at two steps, the review notes, and plain reasons for what could not be saved.
+    const r = await c.call('aconex_download_workflow_files', { workflow_numbers: ['WF-000031', 'WF-000032', 'WF-000099'] });
+    assert.equal(m.wf.searchParams.get('workflow_number'), 'WF-000031,WF-000032,WF-000099');
+    assert.equal(r.downloaded.length, 2);
+    assert(fs.existsSync(path.join(dl, 'workflows', 'WF-000031', 'review-notes.pdf')));
+    assert(r.downloaded.some((d) => /D-1/.test(d.id)));
+    assert.equal(r.failed.length, 2);
+    assert.match(r.failed.find((f) => f.document === 'X-9').reason, /Not found in the document register/);
+    assert.match(r.failed.find((f) => f.reviewFiles).reason, /only the workflow's reviewers/);
+    assert.deepEqual(r.notFound, ['WF-000099']);
+    const files = m.files;
+    const again = await c.call('aconex_download_workflow_files', { workflow_numbers: ['WF-000031'] });
+    assert.equal(m.files, files);
+    assert(again.downloaded.every((d) => d.alreadyInLibrary));
+    // Nothing was sent to Aconex but reads.
+    assert.equal(m.posts.length, posts);
+    assert(m.log.filter((l) => l.path.includes('/workflows')).every((l) => l.method === 'GET'));
   });
   await test('thread: who replies to whom', async () => {
     const r = await c.call('aconex_read_thread', { mail_id: '10' });

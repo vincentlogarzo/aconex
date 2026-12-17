@@ -40,6 +40,13 @@ Answer with the guide below, adapted as follows:
 - "What is waiting on me across all my projects?"
 - "What changed on [project] since the last report?"
 
+**Workflows: reviews and approvals**
+
+- "Which workflows on [project] are overdue?"
+- "Show the workflows on [project] assigned to my organisation that are in progress"
+- "Show workflow WF-000031 on [project]"
+- "Download the documents and review notes for WF-000031"
+
 **People**
 
 - "Who are the architects on [project]?"

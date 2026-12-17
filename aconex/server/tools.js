@@ -3,6 +3,7 @@ const auth = require('./auth');
 const api = require('./api');
 const folder = require('./folder');
 const drafts = require('./drafts');
+const fs = require('fs');
 const path = require('path');
 const library = require('./library');
 const portfolio = require('./portfolio');
@@ -84,7 +85,7 @@ async function downloadAll(items, dir) {
     if (it.have) { out.downloaded.push({ id: it.id, file: it.have, alreadyInLibrary: true }); continue; }
     if (Date.now() - started > 40000) { out.remaining.push(it.id); continue; }
     try {
-      const got = await api.download(it.path, dir, it.name);
+      const got = await api.download(it.path, it.dir || dir, it.name, it.useName);
       out.downloaded.push({ id: it.id, ...got });
       if (it.save) await it.save(got);
     } catch (e) {
@@ -131,7 +132,67 @@ async function waitingOn(linked) {
   }
   items.sort((x, y) => (x.due || '9').localeCompare(y.due || '9'));
   const total = counts.reduce((n, c) => n + c.count, 0);
-  return { project: linked.name, counts: named(counts), items, note: items.length < total ? `Showing ${items.length} of ${total}.` : undefined };
+  const reviews = items.some((i) => i.waitingFor === TASKS.awaitingreview);
+  return {
+    project: linked.name,
+    counts: named(counts),
+    items,
+    note: items.length < total ? `Showing ${items.length} of ${total}.` : undefined,
+    next: reviews ? 'For a document review, aconex_search_workflows with its workflow number shows the documents, and aconex_download_workflow_files saves them. Reviewing and approving are done in Aconex.' : undefined,
+  };
+}
+
+// Workflows are read only here: reviewing and approving are done in Aconex.
+const WORKFLOW = { accept: 'application/vnd.aconex.workflow.v1+xml' };
+const WORKFLOW_ORG = { assigned_to_us: 'assigned-to/us', assigned_to_others: 'assigned-to/others', initiated_by_us: 'initiated-by/us', initiated_by_others: 'initiated-by/others' };
+const workflowNumbers = (description) => ({ type: 'array', items: { type: 'string', pattern: '^[0-9A-Za-z_-]{1,40}$' }, minItems: 1, maxItems: 10, description });
+const who = (n) => text(n, 'Name') && `${text(n, 'Name')}${text(n, 'OrganizationName') ? ` (${text(n, 'OrganizationName')})` : ''}`;
+
+// One result is one document at one step of a workflow.
+const workflowOf = (w) => ({
+  workflowId: w.attrs.WorkflowId,
+  number: text(w, 'WorkflowNumber'),
+  name: text(w, 'WorkflowName'),
+  template: text(w, 'WorkflowTemplate'),
+  status: text(w, 'WorkflowStatus'),
+  step: text(w, 'StepName'),
+  stepStatus: text(w, 'StepStatus'),
+  stepOutcome: text(w, 'StepOutcome'),
+  assignees: children(child(w, 'Assignees'), 'Assignee').map(who).filter(Boolean),
+  initiator: who(child(w, 'Initiator')) || undefined,
+  reviewer: who(child(w, 'Reviewer')) || undefined,
+  reasonForIssue: text(w, 'ReasonForIssue'),
+  dateIn: text(w, 'DateIn'),
+  due: text(w, 'DateDue'),
+  originalDue: text(w, 'OriginalDueDate') !== text(w, 'DateDue') ? text(w, 'OriginalDueDate') : undefined,
+  completed: text(w, 'DateCompleted'),
+  daysLate: Number(text(w, 'DaysLate')) || undefined,
+  comments: text(w, 'Comments'),
+  document: {
+    number: text(w, 'DocumentNumber'),
+    revision: text(w, 'DocumentRevision'),
+    title: text(w, 'DocumentTitle'),
+    version: text(w, 'DocumentVersion'),
+    trackingId: text(w, 'DocumentTrackingId'),
+    fileName: text(w, 'FileName'),
+    fileSize: Number(text(w, 'FileSize')) || undefined,
+  },
+  parentWorkflowId: text(w, 'ParentWorkflowId'),
+  supplierPackage: text(w, 'RelatedSupplierDocumentPackage'),
+});
+const workflowsIn = (x) => children(child(x, 'SearchResults'), 'Workflow').map(workflowOf);
+
+// A workflow gives the document's number, tracking ID and version, but not the register DocumentId
+// that a download needs, so find that revision in the register.
+async function registerIdOf(projectId, doc) {
+  const { x } = await search(`/api/projects/${projectId}/register`, {
+    search_type: 'PAGED', page_size: 50, page_number: 1, show_document_history: 'true', sanitizeInvalidXmlCharacters: 'true',
+    search_query: `docno:"${doc.number.replace(/["\\]/g, '\\$&')}"`,
+  }, 'docno,revision,versionnumber,trackingid,filename', 'docno,revision,filename');
+  const same = (d) => (doc.trackingId && text(d, 'TrackingId')
+    ? text(d, 'TrackingId') === doc.trackingId && text(d, 'VersionNumber') === doc.version
+    : text(d, 'DocumentNumber') === doc.number && text(d, 'Revision') === doc.revision);
+  return children(child(x, 'SearchResults'), 'Document').find(same)?.attrs.DocumentId;
 }
 
 async function listProjects() {
@@ -698,6 +759,93 @@ const tools = [
       })),
       api.targetDir(a.folder, `docs/${a.subfolder || ''}`),
     ),
+  },
+  {
+    name: 'aconex_search_workflows',
+    title: 'Search Aconex workflows',
+    description: "Search the document review and approval workflows in one project. Read only: reviewing and approving are done in Aconex. Each result is one document at one workflow step, with its step status, assignees, due date and days late. aconex_waiting_on_me lists the reviews assigned to the user personally; the organization filters here cover everyone in their organization. Dates are in UTC.",
+    props: {
+      status: { type: 'string', enum: ['current', 'complete', 'forecast', 'skipped', 'terminated'], description: 'Optional. current: steps in progress now. complete, forecast (not started yet), skipped or terminated.' },
+      organization: { type: 'string', enum: Object.keys(WORKFLOW_ORG), description: "Optional. assigned_to_us: steps assigned to the user's organization. assigned_to_others, initiated_by_us and initiated_by_others likewise." },
+      workflow_numbers: workflowNumbers('Optional: up to 10 workflow numbers, for example WF-000031. Not with status, organization or dates.'),
+      updated_after: date('Only workflows changed on or after this date, YYYY-MM-DD.'),
+      updated_before: date('Only workflows changed on or before this date, YYYY-MM-DD.'),
+      overdue_only: { type: 'boolean', description: 'Only overdue steps, checking up to 1,000 workflows. page and page_size are ignored.' },
+      ...paging,
+    },
+    run: async (a) => {
+      if (a.workflow_numbers && (a.status || a.organization || a.updated_after || a.updated_before)) throw new Error('workflow_numbers cannot be combined with status, organization or dates.');
+      const base = `/api/projects/${a.project_id}/workflows`;
+      const url = a.workflow_numbers ? `${base}/search` : [base, a.status, WORKFLOW_ORG[a.organization]].filter(Boolean).join('/');
+      const params = {};
+      if (a.workflow_numbers) params.workflow_number = a.workflow_numbers.join(',');
+      if (a.updated_after) params.updated_after = `${realDate(a.updated_after)}T00:00:00Z`;
+      if (a.updated_before) params.updated_before = `${realDate(a.updated_before)}T23:59:59Z`;
+      const page = (n, size) => api.getXml(url, { ...params, page_size: size, page_number: n }, WORKFLOW);
+      if (a.overdue_only) {
+        const overdue = [];
+        let x;
+        let n = 0;
+        do {
+          x = await page(++n, 100);
+          overdue.push(...workflowsIn(x).filter((w) => w.stepStatus === 'Overdue'));
+        } while (n < Number(x.attrs.TotalPages || 1) && n < 10);
+        const total = Number(x.attrs.TotalResults || 0);
+        return { checked: Math.min(total, n * 100), total, overdue, note: n * 100 < total ? `Only the first ${n * 100} of ${total} workflows were checked. Narrow the search, for example with status current or updated_after.` : undefined };
+      }
+      const x = await page(a.page || 1, a.page_size || 50);
+      return { ...pageInfo(x, a), workflows: workflowsIn(x) };
+    },
+  },
+  {
+    name: 'aconex_download_workflow_files',
+    title: 'Download Aconex workflow files',
+    write: true,
+    description: 'Save the documents in up to 10 workflows, and the files reviewers attached to them such as review notes and markups, in the project folder under acx-data/workflows/<workflow number>. Documents already in the project library are not downloaded again. Nothing changes in Aconex. Before a large download, tell the user how many files it is.',
+    props: {
+      workflow_numbers: workflowNumbers('Workflow numbers from aconex_search_workflows or aconex_waiting_on_me, for example WF-000031.'),
+      include_review_files: { type: 'boolean', description: 'Also save the files reviewers attached. Default true.' },
+    },
+    required: ['workflow_numbers'],
+    run: async (a) => {
+      const flows = workflowsIn(await api.getXml(`/api/projects/${a.project_id}/workflows/search`, { workflow_number: a.workflow_numbers.join(','), page_size: 100, page_number: 1 }, WORKFLOW));
+      const notFound = a.workflow_numbers.filter((n) => !flows.some((f) => f.number?.toLowerCase() === n.toLowerCase()));
+      const records = library.load(a.folder);
+      const saved = (dir, name) => (name && fs.existsSync(path.join(dir, api.safeName(name, 'x'))) ? path.join(dir, api.safeName(name, 'x')) : undefined);
+      const items = [];
+      const failed = [];
+      const seen = new Set();
+      for (const f of flows) {
+        const dir = api.targetDir(a.folder, `workflows/${f.number}`);
+        const d = f.document;
+        // The same document appears once for each step, and should be saved once.
+        const doc = `${f.number}|${d.trackingId || d.number}|${d.version || d.revision}`;
+        if (d.number && !seen.has(doc)) {
+          seen.add(doc);
+          const docId = await registerIdOf(a.project_id, d);
+          if (!docId) failed.push({ workflow: f.number, document: d.number, revision: d.revision, reason: "Not found in the document register you can see. It may be in another organization's register, or confidential. Open it from the workflow in Aconex." });
+          else items.push({ id: `${f.number} ${d.number} revision ${d.revision}`, dir, name: d.fileName || `document-${docId}`, useName: d.fileName, path: `/api/projects/${a.project_id}/register/${docId}`, have: library.located(a.folder, records.get(`document:${docId}`)?.file) || saved(dir, d.fileName) });
+        }
+        if (a.include_review_files === false || seen.has(f.number)) continue;
+        seen.add(f.number);
+        try {
+          const sx = await api.getXml(`/api/projects/${a.project_id}/workflows/${f.workflowId}/supplementary-files`, null, WORKFLOW);
+          for (const s of children(sx, 'SupplementaryFile')) {
+            const fileId = text(s, 'SupplementaryFileId');
+            const name = text(s, 'FileName');
+            items.push({ id: `${f.number} review file ${name || fileId}`, dir, name: name || `review-file-${fileId}`, useName: name, path: `/api/projects/${a.project_id}/workflows/${f.workflowId}/supplementary-files/${fileId}/download`, have: saved(dir, name) });
+          }
+        } catch (e) {
+          if (e instanceof auth.SignInRequired) throw e;
+          failed.push({ workflow: f.number, reviewFiles: true, reason: e.code === 'UNAUTHORIZED_USER' ? "Aconex lets only the workflow's reviewers see its review files." : e.message });
+        }
+      }
+      const out = await downloadAll(items, api.targetDir(a.folder, 'workflows'));
+      out.failed.push(...failed);
+      if (notFound.length) out.notFound = notFound;
+      if (out.remaining.length) out.note = 'Time limit reached. Call again with the same workflow numbers: files already saved are skipped.';
+      return out;
+    },
   },
 ];
 

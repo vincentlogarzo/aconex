@@ -104,6 +104,15 @@ The library collects and organises. It does not read inside downloaded PDFs or j
 
 Keep a list of gaps in the project folder and mark the ones you approve. Then say **"Draft RFIs for the gaps I approved"**. Claude checks whether each has already been answered, groups them by company, shows you each draft, and saves the ones you agree to in Aconex Drafts.
 
+## Workflows
+
+Claude can search a project's document review and approval workflows, and save their documents and review files. Reviewing and approving stay in Aconex: Claude cannot change a workflow.
+
+- **"What is waiting on me"** includes the document reviews assigned to you. Ask about one by its workflow number to see its documents.
+- **Overdue and in-progress steps** can be listed for the whole project, or for steps assigned to or started by your organisation.
+- **Downloads** go to `acx-data/workflows/<workflow number>`. A workflow's documents are found in the document register. If one is in another organisation's register or is confidential, Claude says so: open it from the workflow in Aconex.
+- **Review files** that reviewers attached, such as markups and notes, can be downloaded only by the workflow's reviewers.
+
 ## Drafts
 
 Claude can save a new mail, a reply or a forward to **Mail > Drafts** in Aconex. Nothing is sent until you open the draft and send it yourself.
@@ -128,6 +137,8 @@ Name the Aconex project in your request, for example "For 25025 Tower, ...". If 
 - "Download the attachments from mail ABC-RFI-000123"
 - "Find the latest revision of the door schedule and download it"
 - "List every RFI and show which are overdue"
+- "Which workflows are overdue?"
+- "Download the documents and review notes for WF-000031"
 
 
 ## Good to know

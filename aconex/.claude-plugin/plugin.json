@@ -1,6 +1,6 @@
 {
   "name": "aconex",
-  "version": "0.8.3",
+  "version": "0.8.4",
   "description": "Aconex connector for project folders: build a searchable project library, Excel register and timeline from mail and documents, check one or all of your projects on a schedule, see what is waiting on you, and save replies and RFIs to your Aconex Drafts. It cannot send mail.",
   "author": { "name": "Aconex connector" },
   "keywords": ["aconex", "document-control", "project-mail", "construction"]
