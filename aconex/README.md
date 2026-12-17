@@ -113,6 +113,10 @@ Claude can save a new mail, a reply or a forward to **Mail > Drafts** in Aconex.
 
 ## Use
 
+Ask Claude **"How can I use the Aconex plugin?"** for example prompts you can copy.
+
+Name the Aconex project in your request, for example "For 25025 Tower, ...". If you don't, and the folder is not linked to a project yet, Claude asks which project before doing anything else. In a linked folder, Claude says which project it is using.
+
 - "Update the Aconex library and tell me what changed"
 - "Run the Aconex check for all projects"
 - "What does the library say about thermal breaks, oldest first?"

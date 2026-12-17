@@ -13,7 +13,7 @@ const MAX_DRAFTS = 100;
 
 const NO_FOLDER = 'The Aconex plugin works only inside a project folder, and no project folder is attached here. '
   + 'If the user attached or connected a folder to this conversation or its Project and the plugin did not receive it, or the user named the folder for this project, for example in their Project instructions, give that folder\'s full path as project_folder to every Aconex tool in this conversation. If it is a job folder, its Aconex subfolder is used. '
-  + 'Otherwise ask the user where the Aconex files for this project should be stored. Suggest an Aconex folder inside their existing job folder. Desktop, Documents and Downloads themselves are not suitable, but a folder inside them is. Do not choose a place for them. '
+  + 'Otherwise ask the user where the Aconex files for this project should be stored. If their request did not clearly name the Aconex project, ask for that in the same question. Suggest an Aconex folder inside their existing job folder. Desktop, Documents and Downloads themselves are not suitable, but a folder inside them is. Do not choose a place for them. '
   + 'Do not look for another way to reach Aconex.';
 
 // Set by index.js. Gives the folders Claude says are attached, or null if Claude cannot say.

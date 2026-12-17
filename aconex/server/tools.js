@@ -9,7 +9,7 @@ const portfolio = require('./portfolio');
 const { search, person, attachmentsOf, mailPath, getMail, mailRecord } = require('./records');
 const { child, children, text, toObject } = require('./xml');
 
-const NOT_LINKED = 'This folder is not linked to an Aconex project yet. Find the project with aconex_list_projects, confirm it with the user, then call aconex_link_project. If the user wants one folder for several projects, use aconex_set_up_all_projects instead.';
+const NOT_LINKED = 'This folder is not linked to an Aconex project yet. If the user\'s request did not clearly name the project, ask them which one before anything else and wait for the answer. Then find it with aconex_list_projects, confirm it with the user, and call aconex_link_project. If the user wants one folder for several projects, use aconex_set_up_all_projects instead.';
 function notLinked(dir) {
   const s = folder.suggestion(dir);
   return s ? `${NOT_LINKED} Suggest keeping the Aconex files in ${s}: when confirming the project, ask the user to agree to that folder too, then call aconex_link_project with create_aconex_folder set to true, which creates it if needed and links it. If they prefer ${dir} itself, link it as it is. If they name another place, give it as project_folder.` : NOT_LINKED;
@@ -176,7 +176,7 @@ const tools = [
       let many;
       let project;
       try { many = portfolio.read(dir); } catch (e) { return { ...auth.status(), projectFolder: dir, problem: e.message }; }
-      if (many) return { ...auth.status(), allProjectsFolder: dir, projects: many.projects.map((p) => p.name), next: 'Give project, by name, to the tools that work on one project.' };
+      if (many) return { ...auth.status(), allProjectsFolder: dir, projects: many.projects.map((p) => p.name), next: 'Give project, by name, to the tools that work on one project. Unless the request is about all projects, if it did not clearly name one, ask the user which project before anything else and wait for the answer.' };
       try { project = folder.readRecord(dir); } catch (e) { return { ...auth.status(), projectFolder: dir, problem: e.message }; }
       return {
         ...auth.status(),
@@ -184,7 +184,9 @@ const tools = [
         downloadFolder: path.join(dir, folder.SAVE_IN),
         linkedProject: project ? { projectId: project.aconexProjectId, name: project.name } : null,
         suggestedFolder: project ? undefined : folder.suggestion(dir) || undefined,
-        next: project ? undefined : notLinked(dir),
+        next: project
+          ? `Working on ${project.name}. Unless the user's request named this project, say so at the start of your reply. If it named a different project, stop and ask which they mean.`
+          : notLinked(dir),
       };
     },
   },

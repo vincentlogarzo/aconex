@@ -140,6 +140,7 @@ const test = async (name, fn) => { await fn(); passed++; console.log(`ok   ${nam
   await test('handshake and tool list', async () => {
     const r = await c.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } });
     assert.equal(r.result.serverInfo.name, 'aconex');
+    assert.match(r.result.instructions, /make sure which Aconex project the user means, before anything else/);
     assert.equal((await c.rpc('tools/list')).result.tools.length, 22);
     assert.equal((await c.rpc('nope')).error.code, -32601);
   });
@@ -204,6 +205,7 @@ const test = async (name, fn) => { await fn(); passed++; console.log(`ok   ${nam
     assert.equal(none.projectFolder, null);
     assert.match(none.foldersChecked.join(' '), /does not tell plugins which folders are attached.*No Code tab/);
     assert.match(none.next, /no project folder is attached.*project_folder/);
+    assert.match(none.next, /did not clearly name the Aconex project, ask for that in the same question/);
     // A job folder with an Aconex subfolder: that subfolder is used, for that call only.
     const job = path.join(tmp, '1805A Job');
     const aq = path.join(job, 'Aconex');
@@ -228,9 +230,12 @@ const test = async (name, fn) => { await fn(); passed++; console.log(`ok   ${nam
     assert.equal(st.projectFolder, job2);
     assert.equal(st.suggestedFolder, path.join(job2, 'Aconex'));
     assert.match(st.next, /create_aconex_folder/);
+    assert.match(st.next, /did not clearly name the project, ask them which one before anything else/);
     const r = await x.call('aconex_link_project', { project_id: '1', project_folder: job2, create_aconex_folder: true });
     assert.equal(r.projectFolder, path.join(job2, 'Aconex'));
-    assert.equal((await x.call('aconex_status', { project_folder: job2 })).linkedProject.name, 'Tower & Park');
+    const linkedSt = await x.call('aconex_status', { project_folder: job2 });
+    assert.equal(linkedSt.linkedProject.name, 'Tower & Park');
+    assert.match(linkedSt.next, /^Working on Tower & Park\..*named a different project, stop and ask/);
     // A folder named in the call comes before the attached one.
     assert.equal((await c.call('aconex_status', { project_folder: job2 })).projectFolder, path.join(job2, 'Aconex'));
     x.stop();
