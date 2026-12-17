@@ -6,7 +6,7 @@ Lets Claude collect a project's Aconex mail and document details into a local li
 
 ## Install
 
-1. Open **Releases** in this repository and download `aconex-plugin.zip` from the latest one. Do not use the "Source code" downloads.
+1. Download **[aconex-plugin.zip](https://github.com/vincentlogarzo/aconex/releases/latest/download/aconex-plugin.zip)**, the latest release. Do not use the "Source code" downloads on the Releases page: they are not a plugin.
 2. In Claude, open **Customize > Plugins > Add > Upload plugin** and choose the zip.
 3. The first time you use it, a page on your own computer asks for your organisation's Aconex Client ID. Ask your Aconex Lobby admin for it. It is saved on your computer only.
 
