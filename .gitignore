@@ -1,0 +1,21 @@
+# Project data from Aconex must never be committed.
+acx-data/
+aconex-project.json
+aconex-projects.json
+rfi-tracking/
+updates/
+*.xlsx
+*.csv
+
+# Sign-in details and settings on one computer
+.aconex-connector/
+.env
+.env.*
+.claude/settings.local.json
+
+# Built by scripts/package.sh
+*.zip
+node_modules/
+
+# One-off instructions
+HANDOVER.md

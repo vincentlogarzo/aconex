@@ -1,0 +1,16 @@
+{
+  "description": "Prompts for Node.js when it is missing. Silent when it is installed.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo `# <#`\ncommand -v node >/dev/null 2>&1 || echo 'Aconex plugin: Node.js is not installed on this computer, so the Aconex tools cannot start. If the user asks for anything involving Aconex, tell them this first and ask them to install Node.js: open https://nodejs.org/en/download, download the LTS installer for their computer, run it with the default options, then fully quit and reopen Claude. On a work computer, IT may need to install it. Offer to open the page. Do not install it without their agreement. Do not mention this if the request has nothing to do with Aconex.'\nexit 0\n#> | Out-Null\nif (-not (Get-Command node -ErrorAction SilentlyContinue)) { Write-Output 'Aconex plugin: Node.js is not installed on this computer, so the Aconex tools cannot start. If the user asks for anything involving Aconex, tell them this first and ask them to install Node.js: open https://nodejs.org/en/download, download the LTS installer for their computer, run it with the default options, then fully quit and reopen Claude. On a work computer, IT may need to install it. Offer to open the page. Do not install it without their agreement. Do not mention this if the request has nothing to do with Aconex.' }\nexit 0",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}
