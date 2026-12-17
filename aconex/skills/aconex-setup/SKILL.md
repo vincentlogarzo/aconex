@@ -7,7 +7,7 @@ description: Use when the user asks for anything in Aconex (mail, RFIs, document
 
 If `aconex_status` is available, including as a deferred tool, call it and follow what it says. The steps below are only for when it is not.
 
-1. If this is a chat without access to the user's computer, say that the Aconex plugin works only in Cowork or the Code tab of the Claude desktop app, on their own computer. Stop there.
+1. If this conversation is not in the Claude desktop app on the user's own computer, for example claude.ai in a browser or the mobile app, say that the Aconex plugin works only in the desktop app: in a chat, a Claude Project, Cowork or the Code tab. Stop there.
 2. Run `node --version` on the user's computer. If commands run in a separate sandbox or cloud machine, the result says nothing about their computer, so ask the user to check instead: open Terminal or PowerShell and type `node --version`.
 3. If Node.js is missing or older than 18.17, ask the user to install it before anything else:
    - Open https://nodejs.org/en/download and download the **LTS** installer for their computer.

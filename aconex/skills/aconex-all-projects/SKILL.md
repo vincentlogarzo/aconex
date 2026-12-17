@@ -9,7 +9,7 @@ One folder holds a subfolder for each project. Each has its own library in `acx-
 
 ## Set up, once, with the user present
 
-1. Call `aconex_status`. Sign in if needed. If no folder is attached, ask the user where the files should be stored. The folder that already holds their job folders is a good choice. Existing job folders can be used only if they are inside it.
+1. Call `aconex_status`. Sign in if needed. If no folder is attached, use the folder connected to this chat or named in the Project instructions, given as `project_folder` to every Aconex tool, or ask the user where the files should be stored. The folder that already holds their job folders is a good choice. Existing job folders can be used only if they are inside it.
 2. Call `aconex_list_projects`. Show the active projects and ask which to leave out, and whether any should use an existing job folder.
 3. Call `aconex_set_up_all_projects` with what they agreed.
 4. Call `aconex_update_all_projects` until `running` is false. Warn the user first: mail is collected at about 3 a second, so thousands of mails can take an hour or more. Keep the computer awake. If it stops, start it again and it carries on.

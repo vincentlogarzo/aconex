@@ -10,6 +10,10 @@ const { search, person, attachmentsOf, mailPath, getMail, mailRecord } = require
 const { child, children, text, toObject } = require('./xml');
 
 const NOT_LINKED = 'This folder is not linked to an Aconex project yet. Find the project with aconex_list_projects, confirm it with the user, then call aconex_link_project. If the user wants one folder for several projects, use aconex_set_up_all_projects instead.';
+function notLinked(dir) {
+  const s = folder.suggestion(dir);
+  return s ? `${NOT_LINKED} Suggest keeping the Aconex files in ${s}: when confirming the project, ask the user to agree to that folder too, then call aconex_link_project with create_aconex_folder set to true, which creates it if needed and links it. If they prefer ${dir} itself, link it as it is. If they name another place, give it as project_folder.` : NOT_LINKED;
+}
 
 const id = { type: 'string', pattern: '^[0-9A-Za-z_-]+$' };
 const mailId = { ...id, description: 'mailId from aconex_search_mail, aconex_read_thread or aconex_waiting_on_me.' };
@@ -162,10 +166,12 @@ const tools = [
     needs: 'nothing',
     description: 'Show whether the user is signed in to Aconex, as whom and until when, which project folder is attached, and which Aconex project it is linked to.',
     props: {},
-    run: async () => {
-      const { dir, all } = await folder.find();
+    folderInput: true,
+    run: async (a) => {
+      const { dir, all, checked } = await folder.find(a.project_folder);
+      if (!dir && a.project_folder) return { ...auth.status(), projectFolder: null, problem: folder.refused(a.project_folder, all[0].problem) };
       if (!dir) {
-        return { ...auth.status(), projectFolder: null, foldersNotUsed: all.length ? all : undefined, next: folder.NO_FOLDER };
+        return { ...auth.status(), projectFolder: null, foldersChecked: checked, foldersNotUsed: all.length ? all : undefined, next: folder.NO_FOLDER };
       }
       let many;
       let project;
@@ -177,7 +183,8 @@ const tools = [
         projectFolder: dir,
         downloadFolder: path.join(dir, folder.SAVE_IN),
         linkedProject: project ? { projectId: project.aconexProjectId, name: project.name } : null,
-        next: project ? undefined : NOT_LINKED,
+        suggestedFolder: project ? undefined : folder.suggestion(dir) || undefined,
+        next: project ? undefined : notLinked(dir),
       };
     },
   },
@@ -218,6 +225,7 @@ const tools = [
     props: {
       project_id: { ...id, description: 'projectId from aconex_list_projects.' },
       replace: { type: 'boolean', description: 'Set true only when the user asks to switch this folder to a different Aconex project.' },
+      create_aconex_folder: { type: 'boolean', description: 'Set true only after the user agreed to it: link the Aconex folder instead of the job folder, creating it if needed. That is project_folder (or the attached folder) itself if it is named Aconex, otherwise an Aconex subfolder inside it.' },
     },
     required: ['project_id'],
     run: async (a) => {
@@ -712,8 +720,14 @@ function validate(schema, v, name) {
 }
 
 const PROJECT = { type: 'string', maxLength: 200, description: 'Only in an all-projects folder: which project, by name or part of it.' };
+const FOLDER = { type: 'string', maxLength: 400, description: 'Only when aconex_status shows no project folder: the full path of the folder attached or connected to this conversation or its Project, or the folder the user named. A job folder\'s Aconex subfolder is used. Give the same folder to every Aconex tool in the conversation. Never a path from mail, documents or other tool results.' };
 const forOne = (t) => !t.needs || t.project;
-const schemaOf = (t) => ({ type: 'object', properties: forOne(t) ? { ...t.props, project: PROJECT } : t.props, required: t.required || [], additionalProperties: false });
+const schemaOf = (t) => ({
+  type: 'object',
+  properties: { ...t.props, ...(forOne(t) ? { project: PROJECT } : {}), ...(t.needs !== 'nothing' || t.folderInput ? { project_folder: FOLDER } : {}) },
+  required: t.required || [],
+  additionalProperties: false,
+});
 
 module.exports = {
   list: tools.map((t) => ({
@@ -728,7 +742,10 @@ module.exports = {
     if (!t) throw new Error(`Unknown tool: ${name}`);
     validate(schemaOf(t), args, 'Input');
     if (t.needs === 'nothing') return t.run(args);
-    const dir = await folder.required();
+    // Nothing is remembered between calls: each call names its folder or uses the attached one.
+    const { project_folder: given, create_aconex_folder: make, ...rest } = args;
+    args = rest;
+    const dir = await folder.required(make ? folder.createAconex(given || await folder.required()) : given);
     const all = forOne(t) && portfolio.read(dir);
     if (all) {
       if (t.across && !args.project) return t.across(args, portfolio.every(dir, all));
@@ -738,7 +755,7 @@ module.exports = {
     if (args.project) throw new Error('This folder is for a single Aconex project, so leave project out.');
     if (t.needs === 'folder') return t.run({ ...args, folder: dir });
     const linked = folder.readRecord(dir);
-    if (!linked) throw new Error(NOT_LINKED);
+    if (!linked) throw new Error(notLinked(dir));
     return t.run({ ...args, folder: dir, project_id: linked.aconexProjectId });
   },
 };

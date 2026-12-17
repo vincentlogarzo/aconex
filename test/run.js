@@ -194,6 +194,47 @@ const test = async (name, fn) => { await fn(); passed++; console.log(`ok   ${nam
     assert(asks.n > 0);
     x.stop();
   });
+  await test('folder named in the chat: Aconex subfolder used, nothing remembered, made only when agreed', async () => {
+    const x = client({ ...env, CLAUDE_PROJECT_DIR: '' });
+    await x.rpc('initialize', { capabilities: {} });
+    const tools = (await x.rpc('tools/list')).result.tools;
+    assert(tools.find((t) => t.name === 'aconex_search_mail').inputSchema.properties.project_folder);
+    assert(!tools.find((t) => t.name === 'aconex_sign_in').inputSchema.properties.project_folder);
+    const none = await x.call('aconex_status');
+    assert.equal(none.projectFolder, null);
+    assert.match(none.foldersChecked.join(' '), /does not tell plugins which folders are attached.*No Code tab/);
+    assert.match(none.next, /no project folder is attached.*project_folder/);
+    // A job folder with an Aconex subfolder: that subfolder is used, for that call only.
+    const job = path.join(tmp, '1805A Job');
+    const aq = path.join(job, 'Aconex');
+    fs.mkdirSync(aq, { recursive: true });
+    assert.equal((await x.call('aconex_status', { project_folder: job })).projectFolder, aq);
+    assert.equal((await x.call('aconex_status', { project_folder: aq })).projectFolder, aq);
+    assert.equal((await x.call('aconex_list_projects', { project_folder: job })).count, 2);
+    assert.match((await x.call('aconex_list_projects')).error, /no project folder is attached/);
+    // Unsafe or missing folders are refused, and nothing is made unless the user agreed.
+    const gone = path.join(tmp, 'New job');
+    for (const [dir, why] of [['Second', /not a full path/], [os.homedir(), /general folder/], [path.join(appData, 'x'), /temporary folder/], [process.env.SystemRoot || os.homedir(), /system folder|general folder/], [path.join(gone, 'Aconex'), /cannot be opened.*create_aconex_folder/]]) {
+      assert.match((await x.call('aconex_list_projects', { project_folder: dir })).error, why);
+      assert.match((await x.call('aconex_status', { project_folder: dir })).problem, why);
+    }
+    assert.match((await x.call('aconex_link_project', { project_id: '1', project_folder: path.join(gone, 'Aconex'), create_aconex_folder: true })).error, /was not created.*does not exist/);
+    assert(!fs.existsSync(gone));
+    assert.match((await x.call('aconex_list_projects', { project_folder: job, create_aconex_folder: true })).error, /Unknown input: create_aconex_folder/);
+    // A job folder without one: an Aconex subfolder is suggested, then made and linked once agreed.
+    const job2 = path.join(tmp, '1806 Job');
+    fs.mkdirSync(job2);
+    const st = await x.call('aconex_status', { project_folder: job2 });
+    assert.equal(st.projectFolder, job2);
+    assert.equal(st.suggestedFolder, path.join(job2, 'Aconex'));
+    assert.match(st.next, /create_aconex_folder/);
+    const r = await x.call('aconex_link_project', { project_id: '1', project_folder: job2, create_aconex_folder: true });
+    assert.equal(r.projectFolder, path.join(job2, 'Aconex'));
+    assert.equal((await x.call('aconex_status', { project_folder: job2 })).linkedProject.name, 'Tower & Park');
+    // A folder named in the call comes before the attached one.
+    assert.equal((await c.call('aconex_status', { project_folder: job2 })).projectFolder, path.join(job2, 'Aconex'));
+    x.stop();
+  });
   await test('one Aconex project per folder: link first, then no switching by accident', async () => {
     assert.match((await c.call('aconex_search_mail')).error, /not linked.*aconex_link_project/);
     assert.equal((await c.call('aconex_status')).linkedProject, null);

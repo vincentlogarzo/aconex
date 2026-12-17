@@ -7,7 +7,7 @@ The plugin holds no company details, logins or secrets. Each person connects it 
 ## What you need
 
 - [Node.js](https://nodejs.org/en/download) 18.17 or later on each computer. Choose the LTS installer. If it is missing or too old, Claude asks the user to install it when they ask for something in Aconex. They then need to fully quit and reopen Claude.
-- Cowork or the Code tab in the Claude desktop app. The Chat tab cannot run the Aconex tools.
+- The Claude desktop app on your own computer: a chat, a Claude Project, Cowork or the Code tab. claude.ai in a browser and the mobile app cannot run the Aconex tools.
 - A **Client ID** from Aconex Lobby. Oracle requires one for anything that connects to Aconex. One Client ID serves the whole organisation.
 
 ### Getting a Client ID (Aconex Lobby Admin, once)
@@ -45,16 +45,19 @@ The setup page also accepts a **User-Bound Integration** client and its secret. 
 
 ## Project folders
 
-Claude can use Aconex only inside a project folder. If none is attached, it asks where you want the files stored.
+Claude can use Aconex only inside a project folder. The plugin runs in the Claude desktop app on your own computer: in a chat, a Claude Project, Cowork or the Code tab. It does not run on claude.ai in a browser or in the mobile app.
 
-1. Make or choose a folder for the project, such as your existing job folder. Desktop, Documents and Downloads themselves are not accepted, but a folder inside them is.
-2. In the **Code tab**, choose that folder when you start a session. In **Cowork**, open the project with that folder attached.
+1. Choose the job folder. Claude keeps the Aconex files in its **Aconex** subfolder. If there is none, Claude suggests making one and asks you first. You can name another place instead. Desktop, Documents and Downloads themselves are not accepted, but a folder inside them is.
+2. Give Claude that folder:
+   - **Code tab:** choose the job folder when you start a session.
+   - **Cowork:** open the project with the job folder attached.
+   - **Chat or Claude Project:** connect the job folder to the chat or Project, or tell Claude its full path. In a Project, add a line such as `Aconex folder: C:\Jobs\1805A\Aconex` to the Project instructions, so every new chat in it uses that folder.
 3. Ask for something in Aconex. The first time, Claude confirms which Aconex project the folder is for and links them.
 
-Each folder is linked to one Aconex project, so jobs do not get mixed up. The link is kept in `aconex-project.json` in the folder. Everything from Aconex is saved beside it:
+Each folder is linked to one Aconex project, so jobs do not get mixed up. A job folder that is already linked keeps working as it is. The link is kept in `aconex-project.json` in the folder. Everything from Aconex is saved beside it:
 
 ```
-Your project folder/
+Your Aconex folder/
   aconex-project.json
   acx-data/
     Aconex register.xlsx, timeline.csv, catalogue.jsonl, library.json, README.md
@@ -127,7 +130,7 @@ Claude can save a new mail, a reply or a forward to **Mail > Drafts** in Aconex.
 
 - **Sign-in lasts 7 days** and renews itself when Claude is used. After a week away, sign in again. User-Bound clients have no such limit.
 - **Waiting on you** comes from Aconex. Some items may already be answered but not closed out.
-- **Scheduled tasks** that use this plugin must run in the project folder. They run only while your computer is awake and Claude is open.
+- **Scheduled tasks** that use this plugin must run in the project folder, or name its full path in their prompt. They run only while your computer is awake and Claude is open.
 - **Saved details** are in `.aconex-connector` in your user folder. On Windows the Client ID and sign-in are encrypted to your Windows account. On a Mac they are files only your account can read. Delete that folder to disconnect this computer.
 - **Limits**: 500 MB per file. Aconex allows 5 requests a second across your whole organisation. The plugin makes about 3, so colleagues should schedule their checks at different times.
 - **AU2 or high-compliance Aconex** uses different addresses. Change `lobbyUrl` and `apiUrl` in `config.json` to the ones Oracle gives you. This has not been tested.
