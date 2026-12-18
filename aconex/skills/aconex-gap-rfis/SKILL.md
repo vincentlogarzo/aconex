@@ -43,6 +43,10 @@ Write "not found in the documents reviewed", never "not provided". The library m
 
 After later library updates, match sent mail to the drafts by subject and recipient, then fill in `rfi_number` and set the status to Asked. When an answer arrives, set it to Answered and name the mail. Only the user closes a gap.
 
+## Telling the user
+
+Each mail and document has a `url` that opens it in Aconex. Whenever you mention a mail or document to the user, write its number as a Markdown link to that `url`, for example [IGS--GCOR-000055](url). Never build Aconex URLs yourself: use only the `url` the tool returned. If `url` is null, link `fileUrl` if there is one, otherwise give the number without a link. The gap list and the draft text are plain text: give numbers there, without links.
+
 ## Writing the RFI
 
 - Number the questions. Keep each one to a single point.

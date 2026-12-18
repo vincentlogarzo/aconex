@@ -67,16 +67,50 @@ function toObject(n) {
 const escapeXml = (v) => String(v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '')
   .replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-function htmlToText(html) {
+const oneLine = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+// Text inside [ ] in Markdown, so brackets in a name cannot end it early.
+const bracketed = (s) => oneLine(s).replace(/[\\[\]]/g, '\\$&');
+
+// The file name a picture refers to: cid:image001.png@01DB... and .../image001.png both give image001.png.
+function imageName(src) {
+  const s = String(src || '').trim();
+  if (!s || /^data:/i.test(s)) return '';
+  let name = s.replace(/^cid:/i, '').split(/[?#]/)[0].split('/').pop();
+  if (/^cid:/i.test(s)) name = name.replace(/@[^@]*$/, '');
+  try { name = decodeURIComponent(name); } catch { /* keep it as written */ }
+  return oneLine(name);
+}
+
+// Where a picture was, for text that cannot hold it.
+function imageMarker({ src = '', alt, title }) {
+  const name = oneLine(alt || title) || imageName(src) || 'picture in the mail';
+  let host = '';
+  if (/^https?:/i.test(src)) { try { host = `, linked from ${new URL(src).hostname}`; } catch { /* not a usable address */ } }
+  return `[image: ${bracketed(name)}${host}]`;
+}
+
+function imageAttrs(s) {
+  const out = {};
+  for (const a of s.matchAll(/([^\s=\/"']+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g)) out[a[1].toLowerCase()] = decodeEntities(a[2] ?? a[3] ?? a[4]);
+  return out;
+}
+
+// Each picture becomes a marker where it stood, so the text still shows one was there.
+// `image` gets the picture's src, alt and title, and returns the text to put in its place.
+function htmlToText(html, image = imageMarker) {
+  const pictures = [];
   return decodeEntities(
     html
+      .replace(/\u0001/g, '')
       .replace(/<(script|style|head)\b[\s\S]*?<\/\1\s*>/gi, '')
       .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/<img\b([^>]*)>/gi, (_all, attrs) => `\u0001${pictures.push(attrs) - 1}\u0001`)
       .replace(/<\/t[dh]\s*>/gi, '\t')
       .replace(/<li\b[^>]*>/gi, '\n- ')
       .replace(/<br\s*\/?>|<\/(p|div|tr|li|h[1-6]|table)\s*>/gi, '\n')
       .replace(/<\/?[a-z][^>]*>/gi, '')
-  ).replace(/\r/g, '').replace(/[  ]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  ).replace(/\r/g, '').replace(/[  ]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim()
+    .replace(/\u0001(\d+)\u0001/g, (_all, i) => image(imageAttrs(pictures[i])));
 }
 
-module.exports = { parseXml, child, children, text, toObject, htmlToText, escapeXml };
+module.exports = { parseXml, child, children, text, toObject, decodeEntities, htmlToText, imageName, imageMarker, bracketed, oneLine, escapeXml };

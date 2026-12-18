@@ -17,12 +17,20 @@ const proj2 = path.join(tmp, 'Second');
 for (const d of [appData, proj, proj2]) fs.mkdirSync(d, { recursive: true });
 const dl = path.join(proj, 'acx-data');
 const PDF = Buffer.from('%PDF-1.4 mock file contents');
+const PNG64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const PNG = Buffer.from(PNG64, 'base64');
+const { fileURLToPath } = require('url');
+// Mail links, as tested by hand in Aconex: the mail, the mailbox and the project, with PROJECT_ID in capitals.
+const AU = 'https://au1.aconex.com';
+// The same file, however the temporary folder's path is spelled.
+const sameFile = (a, b, why) => assert.equal(fs.realpathSync(a), fs.realpathSync(b), why);
+const mailLink = (mailId, projectId = '1', site = AU) => `${site}/ViewCorrespondence?Correspondence_ID=${mailId}&CORRESPONDENCE_MAILBOX=1&PROJECT_ID=${projectId}`;
 const jwt = (o) => `h.${Buffer.from(JSON.stringify(o)).toString('base64url')}.s`;
 
-const m = { n: 0, access: null, refresh: null, refreshes: 0, log: [], challenge: null, throttle: 0, badField: false, trans: false, late: false, bodies: 0, closed: false, rev: false, files: 0, posts: [], draftStatus: 'Drafted', draftError: '', expired: false, expiresIn: 3600 };
+const m = { n: 0, site: 'https://au1.aconex.com', second: false, access: null, refresh: null, refreshes: 0, log: [], challenge: null, throttle: 0, badField: false, trans: false, pics: false, late: false, bodies: 0, closed: false, rev: false, files: 0, posts: [], draftStatus: 'Drafted', draftError: '', expired: false, expiresIn: 3600 };
 const issue = () => {
   m.n++;
-  m.access = jwt({ user_hat: 'test.user', user_site: 'https://au1.aconex.com', n: m.n });
+  m.access = jwt({ user_hat: 'test.user', user_site: m.site, n: m.n });
   m.refresh = `refresh-token-${m.n}-mock-value`;
   return JSON.stringify({ access_token: m.access, token_type: 'Bearer', expires_in: m.expiresIn, refresh_token: m.refresh });
 };
@@ -53,6 +61,9 @@ const server = http.createServer(async (req, res) => {
   if (req.headers.authorization !== `Bearer ${m.access}`) return reply(401, '');
   if (m.throttle > 0) { m.throttle--; return reply(503, err('MAX_FREQUENCY_THROTTLE_LIMIT_REACHED')); }
   const P = '/api/projects';
+  if (m.second && u.pathname === `${P}/2/mail`) return reply(200, '<MailSearch TotalResults="1" TotalPages="1" CurrentPage="1"><SearchResults><Mail MailId="200"><MailNo>B-1</MailNo><Subject>Deck pour</Subject></Mail></SearchResults></MailSearch>');
+  if (m.second && u.pathname === `${P}/2/mail/200`) return reply(200, '<Mail MailId="200"><MailNo>B-1</MailNo><Subject>Deck pour</Subject><SentDate>2026-12-02T00:00:00.000Z</SentDate><MailData>&lt;p&gt;Pour on Monday&lt;/p&gt;</MailData></Mail>');
+  if (m.second && u.pathname === `${P}/2/register`) return reply(200, '<RegisterSearch TotalResults="0" TotalPages="1" CurrentPage="1"><SearchResults></SearchResults></RegisterSearch>');
   // Real Aconex only knows these services as version 2, and answers 404 without the version header.
   const isV2 = /application\/vnd\.aconex\.mail\.v2\+xml/.test(req.headers.accept || '');
   if (/\/schema\/|\/thread$/.test(u.pathname) && u.pathname.includes('/mail/') && !isV2) return reply(404, err('URL_UNKNOWN'));
@@ -81,7 +92,7 @@ const server = http.createServer(async (req, res) => {
     if (m.badField && u.searchParams.get('return_fields').includes('responsedate')) return reply(400, err('INVALID_RESULT_SET_FIELD'));
     // The unclosed <Read> tags copy the sample in Oracle's own guide.
     if (u.searchParams.get('page_number') !== '1') return reply(200, '<MailSearch TotalResults="52" TotalPages="2" CurrentPage="2"><SearchResults></SearchResults></MailSearch>');
-    return reply(200, `<?xml version="1.0"?><MailSearch TotalResultsOnPage="2" TotalResults="52" TotalPages="2" PageSize="50" CurrentPage="1"><SearchResults><Mail MailId="10"><AllAttachmentCount>3</AllAttachmentCount><ToUsers><Recipient><OrganizationName>Builders</OrganizationName><Read>true<Read><Status>${m.closed ? "Responded" : "Overdue"}</Status><Name>Mr P O'Leary</Name></Recipient><Recipient><Name>Tim</Name></Recipient></ToUsers><MailNo>RFI-1</MailNo><SentDate>2026-12-14T01:00:00.000Z</SentDate><Subject>Door &amp; frame</Subject><Status>${m.closed ? 'Closed-Out' : 'Overdue'}</Status>${m.closed ? '<ClosedOutDetails><ClosedOutByOrganizationName>Builders</ClosedOutByOrganizationName><ClosedOutDate>2026-12-16T00:00:00.000Z</ClosedOutDate></ClosedOutDetails>' : ''}</Mail><Mail MailId="11"><MailNo>RFI-2</MailNo></Mail>${m.trans ? '<Mail MailId="20"><MailNo>T-1</MailNo></Mail><Mail MailId="21"><MailNo>T-2</MailNo></Mail><Mail MailId="22"><MailNo>T-3</MailNo></Mail>' : ''}</SearchResults></MailSearch>`);
+    return reply(200, `<?xml version="1.0"?><MailSearch TotalResultsOnPage="2" TotalResults="52" TotalPages="2" PageSize="50" CurrentPage="1"><SearchResults><Mail MailId="10"><AllAttachmentCount>3</AllAttachmentCount><ToUsers><Recipient><OrganizationName>Builders</OrganizationName><Read>true<Read><Status>${m.closed ? "Responded" : "Overdue"}</Status><Name>Mr P O'Leary</Name></Recipient><Recipient><Name>Tim</Name></Recipient></ToUsers><MailNo>RFI-1</MailNo><SentDate>2026-12-14T01:00:00.000Z</SentDate><Subject>Door &amp; frame</Subject><Status>${m.closed ? 'Closed-Out' : 'Overdue'}</Status>${m.closed ? '<ClosedOutDetails><ClosedOutByOrganizationName>Builders</ClosedOutByOrganizationName><ClosedOutDate>2026-12-16T00:00:00.000Z</ClosedOutDate></ClosedOutDetails>' : ''}</Mail><Mail MailId="11"><MailNo>RFI-2</MailNo></Mail>${m.trans ? '<Mail MailId="20"><MailNo>T-1</MailNo></Mail><Mail MailId="21"><MailNo>T-2</MailNo></Mail><Mail MailId="22"><MailNo>T-3</MailNo></Mail>' : ''}${m.pics ? '<Mail MailId="30"><MailNo>P-1</MailNo></Mail>' : ''}</SearchResults></MailSearch>`);
   }
   if (u.pathname === `${P}/1/mail/schema/search`) return reply(200, '<?xml version="1.0"?><SearchMailSchema><SingleValueSchemaField><Identifier>subject</Identifier></SingleValueSchemaField><MultiValueSchemaField><Identifier>corrtypeid</Identifier><SchemaValues><SchemaValue><Id>7</Id><Value>Request For Information</Value></SchemaValue><SchemaValue><Id>8</Id><Value>RFI Response</Value></SchemaValue></SchemaValues></MultiValueSchemaField></SearchMailSchema>');
   if (u.pathname === `${P}/1/mail/11`) { m.bodies++; return reply(200, '<Mail MailId="11"><MailNo>RFI-2</MailNo><ConfidentialFlag>1</ConfidentialFlag><Subject>Private matter</Subject><MailData>hidden words</MailData></Mail>'); }
@@ -90,6 +101,13 @@ const server = http.createServer(async (req, res) => {
     m.bodies++;
     return reply(200, `<Mail MailId="${u.pathname.split('/').pop()}"><MailNo>${trans[0]}</MailNo><CorrespondenceType>Transmittal</CorrespondenceType><Subject>Docs</Subject><SentDate>2026-11-02T00:00:00.000Z</SentDate><MailData>${trans[1]}</MailData><Attachments><RegisteredDocumentAttachment attachmentId="b${trans[2]}"><DocumentNo>X-${trans[2]}</DocumentNo><FileName>x.pdf</FileName><Revision>B</Revision><RegisteredAs>${trans[2]}</RegisteredAs></RegisteredDocumentAttachment></Attachments></Mail>`);
   }
+  // A mail with a screenshot pasted in (an attachment), a picture inside the body, and one on a website.
+  if (u.pathname === `${P}/1/mail/30`) {
+    m.bodies++;
+    return reply(200, `<Mail MailId="30"><MailNo>P-1</MailNo><CorrespondenceType>Site Instruction</CorrespondenceType><Subject>Crack in slab</Subject><SentDate>2026-12-03T00:00:00.000Z</SentDate><MailData><![CDATA[<p>See the crack below.</p><img src="cid:image001.png@01DB0000.11112222" alt=""><p>Site photo:</p><img alt="Site photo" src="data:image/png;base64,${PNG64}"><img src="https://example.com/logo.png"><p onclick="steal()">Note <a href="javascript:steal()">here</a></p><script>steal()</script>]]></MailData><Attachments><LocalFileAttachment attachmentId="p1"><FileSize>${PNG.length}</FileSize><FileName>image001.png</FileName></LocalFileAttachment><LocalFileAttachment attachmentId="p2"><FileSize>${PDF.length}</FileSize><FileName>Site report (draft).pdf</FileName></LocalFileAttachment><RegisteredDocumentAttachment attachmentId="p3"><DocumentNo>D-1</DocumentNo><Revision>B</Revision><FileName>x.pdf</FileName><RegisteredAs>77</RegisteredAs></RegisteredDocumentAttachment><MailAttachment><MailId>10</MailId><MailNo>RFI/1</MailNo><Subject>Door</Subject></MailAttachment></Attachments></Mail>`);
+  }
+  if (u.pathname === `${P}/1/mail/30/attachments/p1`) { m.files++; return reply(200, PNG, { 'Content-Disposition': 'attachment; filename="image001.png"' }); }
+  if (u.pathname === `${P}/1/mail/30/attachments/p2`) { m.files++; return reply(200, PDF, { 'Content-Disposition': 'attachment; filename="Site report (draft).pdf"' }); }
   if (u.pathname === `${P}/1/register/schema`) return reply(200, '<RegisterSchema><SearchSchemaFields>' + [['docno', 'Document No'], ['nolist', 'Not listable'], ['selectList1', 'Building']].map(([i, n]) => `<F><Identifier>${i}</Identifier><FieldName>${n}</FieldName></F>`).join('') + '</SearchSchemaFields></RegisterSchema>');
   if (u.pathname === `${P}/1/register` && /nolist/.test(u.searchParams.get('return_fields'))) return reply(400, err('INVALID_RESULT_SET_FIELD').replace('desc', 'The requested field "NOLIST" is unknown or is not a result set field'));
   if (u.pathname === `${P}/1/mail/10`) m.bodies++;
@@ -154,8 +172,28 @@ const test = async (name, fn) => { await fn(); passed++; console.log(`ok   ${nam
     const r = await c.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } });
     assert.equal(r.result.serverInfo.name, 'aconex');
     assert.match(r.result.instructions, /make sure which Aconex project the user means, before anything else/);
-    assert.equal((await c.rpc('tools/list')).result.tools.length, 24);
+    assert(r.result.instructions.includes('write its number as a Markdown link to that `url`') && r.result.instructions.includes('Never build Aconex URLs yourself'));
+    const listed = (await c.rpc('tools/list')).result.tools;
+    assert.equal(listed.length, 24);
+    for (const name of ['aconex_search_mail', 'aconex_read_mail', 'aconex_read_thread', 'aconex_waiting_on_me', 'aconex_whats_new', 'aconex_search_documents', 'aconex_search_library', 'aconex_download_documents', 'aconex_collect_files', 'aconex_download_mail_attachments', 'aconex_save_draft']) {
+      assert.match(listed.find((t) => t.name === name).description, /Markdown link to its `url`.*Never build Aconex URLs yourself.*If `url` is null, link `fileUrl`/, name);
+    }
     assert.equal((await c.rpc('nope')).error.code, -32601);
+  });
+  await test('links: one tested format for mail, encoded, and null rather than a broken link', async () => {
+    const links = require('../aconex/server/links');
+    assert.equal(links.mailUrl('https://au1.aconex.com', '2013301285', '2083626970'), 'https://au1.aconex.com/ViewCorrespondence?Correspondence_ID=2083626970&CORRESPONDENCE_MAILBOX=1&PROJECT_ID=2013301285');
+    assert.equal(links.mailUrl('https://us1.aconex.com/', 2013301285, 2083626970), 'https://us1.aconex.com/ViewCorrespondence?Correspondence_ID=2083626970&CORRESPONDENCE_MAILBOX=1&PROJECT_ID=2013301285');
+    assert.equal(links.mailUrl(AU, '1&PROJECT_ID=9', 'a b/c#d'), `${AU}/ViewCorrespondence?Correspondence_ID=a%20b%2Fc%23d&CORRESPONDENCE_MAILBOX=1&PROJECT_ID=1%26PROJECT_ID%3D9`);
+    for (const [site, projectId, mailId] of [[AU, '1', undefined], [AU, '1', ''], [AU, undefined, '5'], [AU, null, '5'], [AU, ' ', '5'], [undefined, '1', '5'], ['', '1', '5'], ['http://au1.aconex.com', '1', '5'], ['javascript:alert(1)', '1', '5'], ['https://me:pw@au1.aconex.com', '1', '5']]) {
+      assert.equal(links.mailUrl(site, projectId, mailId), null, JSON.stringify([site, projectId, mailId]));
+    }
+    // Documents have no tested link yet, so none is made up.
+    assert.deepEqual(links.documentLinks(AU, '1', '77'), { url: null, urlNote: 'Document links not yet supported' });
+    assert.equal(links.documentUrl(AU, '1', '77'), null);
+    const file = path.join(tmp, 'Site report (draft) é.pdf');
+    assert.equal(fileURLToPath(links.fileUrl(file)), file);
+    assert(!/[ ()]/.test(links.fileUrl(file)));
   });
   await test('new computer is told to sign in', async () => {
     const x = client({ ACONEX_CLIENT_ID: '' });
@@ -276,6 +314,19 @@ const test = async (name, fn) => { await fn(); passed++; console.log(`ok   ${nam
     assert.equal(r.mail[0].to.length, 2);
     assert.equal(r.mail[0].attachments, 3);
   });
+  await test('links: each mail found links to it, on the site the user signed in to', async () => {
+    const r = await c.call('aconex_search_mail');
+    assert.equal(r.mail[0].url, mailLink('10'));
+    assert.equal(r.mail[1].url, mailLink('11'));
+    m.site = 'https://us1.aconex.com';
+    m.access = 'revoked'; // Signs in again, now to us1.
+    const us = await c.call('aconex_search_mail');
+    assert.equal((await c.call('aconex_status')).aconexSite, 'https://us1.aconex.com');
+    assert.equal(us.mail[0].url, mailLink('10', '1', 'https://us1.aconex.com'));
+    m.site = AU;
+    m.access = 'revoked';
+    assert.equal((await c.call('aconex_search_mail')).mail[0].url, mailLink('10'));
+  });
   await test('mail type filter: names become project IDs, unknown names explained', async () => {
     assert.deepEqual((await c.call('aconex_list_mail_types')).mailTypes, ['Request For Information', 'RFI Response']);
     await c.call('aconex_search_mail', { mail_types: ['request for information', 'RFI Response'], from_date: '2026-12-09' });
@@ -294,6 +345,8 @@ const test = async (name, fn) => { await fn(); passed++; console.log(`ok   ${nam
     assert(r.body.startsWith('Hello & welcome\n\n- One'), r.body.slice(0, 40));
     assert.equal(r.responseDue, '2026-12-20T00:00:00.000Z');
     assert.equal(r.attachments.length, 4);
+    assert.equal(r.url, mailLink('10'));
+    assert.equal(r.attachments.find((x) => x.kind === 'mail').url, mailLink('9'));
     assert.equal(r.nextBodyOffset, 20000);
     const rest = await c.call('aconex_read_mail', { mail_id: '10', body_offset: 20000 });
     assert(rest.body.length > 900 && rest.nextBodyOffset === undefined);
@@ -308,16 +361,22 @@ const test = async (name, fn) => { await fn(); passed++; console.log(`ok   ${nam
       assert(fs.readFileSync(f.file).equals(PDF));
     }
     assert(r.downloaded[1].file.endsWith('Plan é.pdf'));
+    assert.deepEqual([r.mailNo, r.url], ['RFI/1', mailLink('10')]);
+    for (const f of r.downloaded) assert.deepEqual([f.url, fileURLToPath(f.fileUrl)], [mailLink('10'), f.file]);
+    assert.equal(r.skipped.find((x) => x.mailId === '9').url, mailLink('9'));
     const again = await c.call('aconex_download_mail_attachments', { mail_id: '10' });
     assert(again.downloaded.every((f) => f.alreadyInLibrary));
   });
   await test('documents: search, download, failure reported per file', async () => {
     const s = await c.call('aconex_search_documents', { query: 'title:door' });
     assert.equal(s.documents[0].DocumentId, '77');
+    assert.deepEqual([s.documents[0].url, s.documents[0].urlNote], [null, 'Document links not yet supported']);
     const r = await c.call('aconex_download_documents', { document_ids: ['77', '78'], subfolder: '../../outside' });
     assert.equal(r.downloaded.length, 1);
     assert.match(r.failed[0].reason, /no file attached/);
     assert(r.downloaded[0].file.startsWith(fs.realpathSync(dl)));
+    assert.equal(fileURLToPath(r.downloaded[0].fileUrl), r.downloaded[0].file);
+    assert.equal(r.downloaded[0].url, null);
   });
   const lib = (f) => path.join(proj, 'acx-data', f);
   const catalogue = () => fs.readFileSync(lib('catalogue.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
@@ -333,10 +392,28 @@ const test = async (name, fn) => { await fn(); passed++; console.log(`ok   ${nam
     const mail = all.find((x) => x.id === 'mail:10');
     assert.equal(mail.status, 'Overdue');
     assert.deepEqual(mail.mailboxes, ['inbox', 'sentbox']);
-    const md = fs.readFileSync(lib(mail.textPath), 'utf8');
-    assert(md.startsWith('---\nsource: "Aconex"\nid: "mail:10"'), md.slice(0, 60));
-    assert(md.includes('\n---\n\nHello & welcome'));
-    assert(md.trim().length > 21000); // The whole body, not one page of it.
+    // Kept as Aconex returned it, with a page to view, and no text copy.
+    assert.equal(mail.textPath, undefined);
+    assert(!fs.readdirSync(lib('mail')).some((f) => f.endsWith('.md')));
+    const xml = fs.readFileSync(lib(mail.sourcePath));
+    assert(xml.toString().startsWith('<?xml version="1.0"?><Mail MailId="10">'));
+    assert.equal(mail.sourceSha256, crypto.createHash('sha256').update(xml).digest('hex'));
+    const page = fs.readFileSync(lib(mail.htmlPath), 'utf8');
+    assert(page.includes('<p>Hello &amp; welcome</p>') && page.includes('z'.repeat(21000))); // The whole body, not one page of it.
+    // Every mail has its Aconex link, and documents say why they have none. Local copies have file links.
+    const href = mailLink('10').replace(/&/g, '&amp;');
+    assert(page.includes(`<tr><th>Mail number</th><td><a href="${href}">RFI/1</a></td></tr>`), page.slice(0, 2000));
+    for (const r of all.filter((x) => !x.confidential)) {
+      if (r.kind === 'mail') assert.equal(r.url, mailLink(r.mailId), r.id);
+      else assert.deepEqual([r.url, r.urlNote], [null, 'Document links not yet supported'], r.id);
+    }
+    assert.equal(mail.attachments.find((x) => x.kind === 'mail').url, mailLink('9'));
+    // The folder may be shared, so it holds no computer's own path. The tools give that to whoever asks.
+    assert(!fs.readFileSync(lib('catalogue.jsonl'), 'utf8').includes('file:///'));
+    const read = await c.call('aconex_read_mail', { mail_id: '10' });
+    sameFile(fileURLToPath(read.fileUrl), path.join(dl, mail.htmlPath));
+    for (const x of read.attachments.filter((a) => a.file)) sameFile(fileURLToPath(x.fileUrl), path.join(dl, x.file));
+    assert.equal(all.find((x) => x.id === 'mail:11').url, undefined); // Confidential: nothing but its number.
     assert(fs.existsSync(lib('README.md')) && !fs.existsSync(lib('.library.lock')));
     assert.equal((await c.call('aconex_library_status')).confidentialLeftOut, 2);
   });
@@ -344,6 +421,8 @@ const test = async (name, fn) => { await fn(); passed++; console.log(`ok   ${nam
     const lines = fs.readFileSync(lib('timeline.csv'), 'utf8').replace(/^\uFEFF/, '').trim().split('\r\n');
     assert.deepEqual(lines.slice(1).map((l) => l.split(',')[2]), ['Document registered', 'Mail sent', 'Response due']);
     assert(lines[1].includes('"\'=Door, ""main"""'), lines[1]);
+    assert(lines[0].endsWith(',date_utc,url'));
+    assert(lines[2].endsWith(`,${mailLink('10')}`), lines[2]);
   });
   await test('library: a second update fetches no mail text again, but notices changes', async () => {
     const n = m.bodies;
@@ -378,8 +457,12 @@ const test = async (name, fn) => { await fn(); passed++; console.log(`ok   ${nam
     assert.equal(r.found, 1);
     assert.match(r.results[0].snippet, /Hello/);
     assert(fs.existsSync(r.results[0].file));
+    assert.equal(r.results[0].url, mailLink('10'));
+    assert.equal(fileURLToPath(r.results[0].fileUrl), r.results[0].file);
     assert.equal((await c.call('aconex_search_library', { words: 'door', kind: 'document' })).found, 1);
-    assert.equal((await c.call('aconex_search_library', { kind: 'document', include_superseded: true, oldest_first: true })).results[0].revision, 'B');
+    const b = (await c.call('aconex_search_library', { kind: 'document', include_superseded: true, oldest_first: true })).results[0];
+    assert.equal(b.revision, 'B');
+    assert.deepEqual([b.url, b.urlNote, b.fileUrl], [null, 'Document links not yet supported', undefined]); // Not downloaded into the library yet.
     assert.equal((await c.call('aconex_search_library', { words: 'hidden' })).found, 0);
     assert.equal(m.log.length, n);
   });
@@ -398,11 +481,18 @@ const test = async (name, fn) => { await fn(); passed++; console.log(`ok   ${nam
     assert.equal(r.problems.count, 1); // The mock has no file for revision C.
     const d = catalogue().find((x) => x.id === 'document:77');
     assert.equal(d.file, 'docs/D-1 [B].pdf');
+    assert.equal(d.fileUrl, undefined);
+    const b = (await c.call('aconex_search_library', { kind: 'document', include_superseded: true, oldest_first: true })).results[0];
+    assert.equal(fileURLToPath(b.fileUrl), b.file);
     assert.equal(d.sha256, crypto.createHash('sha256').update(PDF).digest('hex'));
     const before = m.files;
     const again = await c.call('aconex_download_documents', { document_ids: ['77'] });
     assert.equal(again.downloaded[0].alreadyInLibrary, true);
+    assert.equal(fileURLToPath(again.downloaded[0].fileUrl), again.downloaded[0].file);
     assert.equal(m.files, before);
+    // A search of Aconex links to the copy already in the library.
+    const found = (await c.call('aconex_search_documents', { query: 'title:door', include_history: true })).documents.find((x) => x.DocumentId === '77');
+    assert.equal(fileURLToPath(found.fileUrl), again.downloaded[0].file);
   });
   await test('library: one session updates at a time, and paths outside it are refused', async () => {
     fs.writeFileSync(lib('.library.lock'), 'other');
@@ -414,6 +504,7 @@ const test = async (name, fn) => { await fn(); passed++; console.log(`ok   ${nam
     fs.writeFileSync(lib('catalogue.jsonl'), good.replace('docs/D-1 [B].pdf', '../aconex-project.json') + 'damaged{\n');
     const r = await c.call('aconex_search_library', { kind: 'document', include_superseded: true, oldest_first: true });
     assert.equal(r.results[0].file, undefined);
+    assert.equal(r.results[0].fileUrl, undefined);
     fs.writeFileSync(lib('catalogue.jsonl'), good);
     assert.match((await c.call('aconex_link_project', { project_id: '2', replace: true })).error, /library in this folder belongs to Tower & Park/);
   });
@@ -455,6 +546,27 @@ const test = async (name, fn) => { await fn(); passed++; console.log(`ok   ${nam
     assert.equal(sheets.Mail.length, 1);
     assert(files['xl/worksheets/_rels/sheet2.xml.rels'].includes('Target="docs/D-1%20%5BB%5D.pdf"'));
     assert(!JSON.stringify(sheets).includes('Secret fee'));
+    // Mail numbers open the mail in Aconex. The local page keeps a column of its own. Document numbers wait for a tested link.
+    const target = `Target="${mailLink('10').replace(/&/g, '&amp;')}" TargetMode="External"`;
+    for (const [n, name] of [[3, 'Mail attachments'], [4, 'Mail']]) {
+      assert(files[`xl/worksheets/sheet${n}.xml`].includes('<hyperlink ref="A2" r:id="rId1"/>'), name);
+      assert(files[`xl/worksheets/_rels/sheet${n}.xml.rels`].includes(`<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" ${target}/>`), name);
+      assert.equal(sheets[name][0]['Mail no'], 'RFI/1');
+    }
+    assert.equal(sheets.Mail[0]['Mail page (local)'], 'RFI_1.html');
+    assert(!/<hyperlink ref="A/.test(files['xl/worksheets/sheet1.xml']));
+  });
+  await test('library: records from before links had them are filled in at the next update, and marked changed', async () => {
+    const file = lib('catalogue.jsonl');
+    const before = catalogue();
+    fs.writeFileSync(file, before.map(({ url: _u, urlNote: _n, ...r }) => `${JSON.stringify(r)}\n`).join(''));
+    assert.equal((await c.call('aconex_update_library')).error, undefined);
+    const after = Object.fromEntries(catalogue().map((r) => [r.id, r]));
+    for (const r of before.filter((x) => !x.confidential)) {
+      assert.deepEqual([after[r.id].url, after[r.id].urlNote], [r.url, r.urlNote], r.id);
+      assert(after[r.id].changed > r.changed, r.id);
+    }
+    assert(Object.values(after).filter((r) => r.confidential).every((r) => before.find((x) => x.id === r.id).changed === r.changed));
   });
   await test('transmittals: pure deliveries are left out once, anything that says more or is not in the register stays', async () => {
     m.trans = true;
@@ -462,7 +574,7 @@ const test = async (name, fn) => { await fn(); passed++; console.log(`ok   ${nam
     assert.equal(r.newMail, 2, JSON.stringify(r));
     assert.equal(r.transmittalsLeftOut, 1);
     assert.deepEqual(catalogue().filter((x) => x.kind === 'mail').map((x) => x.number || x.id).sort(), ['RFI-2', 'RFI/1', 'T-2', 'T-3']);
-    assert(!fs.existsSync(lib('mail/T-1.md')) && fs.existsSync(lib('mail/T-2.md')));
+    assert(!fs.existsSync(lib('mail/T-1.xml')) && !fs.existsSync(lib('mail/T-1.html')) && fs.existsSync(lib('mail/T-2.xml')));
     assert(!fs.readFileSync(lib('timeline.csv'), 'utf8').includes('T-1'));
     const { sheets } = readBook(lib('Aconex register.xlsx'));
     assert.equal(sheets['All revisions'].find((x) => x.Revision === 'B')['Delivered by transmittal'], 'T-2; T-1');
@@ -471,14 +583,91 @@ const test = async (name, fn) => { await fn(); passed++; console.log(`ok   ${nam
     assert.equal(m.bodies, n);
     assert.equal((await c.call('aconex_read_mail', { mail_id: '20' })).readFrom, 'Aconex'); // Still readable on request.
     assert(!catalogue().some((x) => x.id === 'mail:20'));
+    // A library from an older version checks the transmittals it left out again, once.
+    const meta = JSON.parse(fs.readFileSync(lib('library.json'), 'utf8'));
+    delete meta.transmittalRule;
+    fs.writeFileSync(lib('library.json'), JSON.stringify(meta));
+    const before = m.bodies;
+    const again = await c.call('aconex_update_library');
+    assert.equal(m.bodies, before + 1, JSON.stringify(again));
+    assert.equal(again.transmittalsLeftOut, 1);
+    assert.equal(again.newMail, 0);
     m.trans = false;
   });
   await test('transmittals: the wording rule', async () => {
     const { onlyDelivers, canIgnore } = require('../aconex/server/transmittals');
     assert(canIgnore({ type: 'Transmittal', subject: 'Level 1 panels', attachments: [] }, 'fyi'));
     assert(!canIgnore({ type: 'Transmittal', subject: 'Level 1 panels no longer in use', attachments: [] }, 'fyi'));
+    assert(!canIgnore({ type: 'Transmittal', subject: 'Level 1 panels', attachments: [{ kind: 'file', attachmentId: 'i1', fileName: 'image001.png' }] }, 'fyi')); // Could be a screenshot.
     for (const t of ['', 'Please find attached.', 'Hi All,\n\nUploading the 30% CD drawings.\n\nJo Lee Associate\n30 Example Street, Perth, WA 6160 T+61 893364545', 'Jo and Al,\n\nSee attached core drawings.\nPlease don’t hesitate to contact me should you require anything further.', 'Yours faithfully,\nBob\nThis email must not be copied.', 'fyi,\n\nRegards,\nJo\n\nFrom: Al\nSent: 1/05/2026\nTo: Jo\nMail Number: A-1\nSubject: Must review\n\nHi Jo,\n\nPlease find attached the shop drawings.\n\nRegards,\nAl']) assert(onlyDelivers(t), t);
     for (const t of ['Please see attached. A100 must not be used.', 'Please find attached for your comment.', 'See attached, just moving the riser.', 'Attached. If you need the old one, A100 is void.', 'See attached. The U-value is 2.1.', 'Attached.\nRegards,\nBob\nPS: A100 is void', 'Attached.\nThanks, A100 is void', 'Attached.\nRegards\nFrom: Jo\nSent: Monday\nOlder mail', 'fyi,\nRegards,\nJo\nFrom: Al\nSent: Monday\nTo: Jo\nSubject: Doors\n\nAttached. D-1 is no longer in use.']) assert(!onlyDelivers(t), t);
+  });
+  await test('pictures: marked where they were when read from Aconex', async () => {
+    const { htmlToText } = require('../aconex/server/xml');
+    assert.equal(htmlToText('<p>a</p><img src="cid:image002.jpg@01DB.2" alt="">b<img alt="x]y" src="https://h.example/p.png"><img>'), 'a\n[image: image002.jpg]b[image: x\\]y, linked from h.example][image: picture in the mail]');
+  });
+  await test('pictures: kept as Aconex returned the mail, shown in place on its page once downloaded', async () => {
+    m.pics = true;
+    const r = await c.call('aconex_update_library');
+    assert.equal(r.newMail, 1, JSON.stringify(r));
+    const rec = catalogue().find((x) => x.id === 'mail:30');
+    assert.equal(rec.textPath, undefined);
+    assert(!fs.existsSync(lib('mail/P-1.md')) && !fs.existsSync(lib('mail/P-1')), 'Nothing converted or extracted.');
+    const xml = fs.readFileSync(lib('mail/P-1.xml'));
+    assert(xml.toString().startsWith('<Mail MailId="30"><MailNo>P-1</MailNo>'));
+    assert(xml.toString().includes(`<img alt="Site photo" src="data:image/png;base64,${PNG64}">`));
+    assert.equal(rec.sourceSha256, crypto.createHash('sha256').update(xml).digest('hex'));
+    assert.equal(rec.htmlPath, 'mail/P-1.html');
+    const page = () => fs.readFileSync(lib('mail/P-1.html'), 'utf8');
+    let h = page();
+    assert(h.includes(`content="default-src 'none'; img-src 'self' file: data:;`), h);
+    assert(h.includes('<tr><th>Subject</th><td>Crack in slab</td></tr>'));
+    assert(h.includes('<img src="cid:image001.png@01DB0000.11112222" alt="">'), h);
+    assert(h.includes(`<img alt="Site photo" src="data:image/png;base64,${PNG64}">`));
+    assert(h.includes('<img data-remote-src="https://example.com/logo.png">') && !/\ssrc="https:/.test(h));
+    assert(h.includes('<p>Note <a>here</a></p>') && !/<script|steal/.test(h), h);
+    assert(h.includes('<li>image001.png <span class="note">(not downloaded)</span></li>'), h);
+    assert(h.includes('<li><a href="../docs/D-1%20%5BB%5D.pdf">x.pdf</a> <span class="note">(document D-1 revision B)</span></li>'), h);
+    assert(h.includes('<li><a href="RFI_1.html">Mail RFI/1: Door</a></li>'), h);
+    assert(h.includes(`(<a href="P-1.xml">P-1.xml</a>, SHA-256 ${rec.sourceSha256})`));
+    // Claude reads the text, with each picture marked where it was.
+    const read = await c.call('aconex_read_mail', { mail_id: '30' });
+    assert.match(read.readFrom, /Project library/);
+    assert.equal(read.body, 'See the crack below.\n[image: image001.png]Site photo:\n[image: Site photo][image: logo.png, linked from example.com]Note here');
+    assert.equal(read.htmlPath, 'mail/P-1.html');
+    const ask = { include: ['mail_attachments'], words: 'P-1' };
+    assert.equal((await c.call('aconex_collect_files', ask)).filesToDownload, 2); // image001.png is not taken for a signature logo.
+    const d = await c.call('aconex_collect_files', { ...ask, start: true });
+    assert.equal(d.downloaded, 2, JSON.stringify(d));
+    assert(fs.readFileSync(lib('mail/P-1/image001.png')).equals(PNG));
+    h = page();
+    assert(h.includes('<img src="P-1/image001.png" alt="">'), h);
+    assert(h.includes('<li><a href="P-1/image001.png">image001.png</a></li>'), h);
+    assert(h.includes('<li><a href="P-1/Site%20report%20%28draft%29.pdf">Site report (draft).pdf</a></li>'), h);
+    assert(catalogue().find((x) => x.id === 'mail:30').changed > rec.changed);
+    assert.match((await c.call('aconex_search_library', { words: 'below' })).results[0].snippet, /crack below/);
+    m.pics = false;
+  });
+  await test('library: mail an older version saved as .md is collected again once, and the .md removed', async () => {
+    const file = lib('catalogue.jsonl');
+    const old = ({ sourcePath: _s, sourceSha256: _h, htmlPath: _p, htmlLinks: _l, mailFormat: _f, retrieved: _r, ...o }) => ({ ...o, textPath: 'mail/RFI_1.md' });
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').split('\n').map((l) => (l.includes('"id":"mail:10"') ? JSON.stringify(old(JSON.parse(l))) : l)).join('\n'));
+    for (const f of ['mail/RFI_1.xml', 'mail/RFI_1.html']) fs.rmSync(lib(f));
+    fs.writeFileSync(lib('mail/RFI_1.md'), '---\nsource: "Aconex"\nid: "mail:10"\n---\n\nHello & welcome, as text\n');
+    assert.match((await c.call('aconex_search_library', { words: 'as text' })).results[0].snippet, /welcome, as text/); // Still found until then.
+    const n = m.bodies;
+    const r = await c.call('aconex_update_library');
+    assert.equal(r.mailCollectedAgain, 1, JSON.stringify(r));
+    assert.equal(r.newMail, 0);
+    assert.equal(m.bodies, n + 1);
+    assert(!fs.existsSync(lib('mail/RFI_1.md')));
+    const rec = catalogue().find((x) => x.id === 'mail:10');
+    assert.equal(rec.textPath, undefined);
+    assert.equal(rec.sourcePath, 'mail/RFI_1.xml');
+    assert(fs.readFileSync(lib('mail/RFI_1.html'), 'utf8').includes('<a href="RFI_1/Plan%20%C3%A9.pdf">enc.pdf</a>'));
+    assert.equal(rec.attachments.filter((x) => x.file).length, 2); // Downloads are kept.
+    assert.equal((await c.call('aconex_update_library')).mailCollectedAgain, undefined);
+    assert.equal(m.bodies, n + 1);
   });
   const everything = path.join(tmp, 'All jobs');
   fs.mkdirSync(path.join(everything, '25025 Tower'), { recursive: true });
@@ -508,7 +697,7 @@ const test = async (name, fn) => { await fn(); passed++; console.log(`ok   ${nam
     assert(r.projects[0].firstLoad);
     assert.equal(m.files, files);
     assert.deepEqual(fs.readdirSync(path.join(everything, '25025 Tower')).sort(), ['aconex-project.json', 'acx-data']);
-    assert(fs.existsSync(path.join(everything, '25025 Tower', 'acx-data', 'mail', 'RFI_1.md')));
+    assert(fs.existsSync(path.join(everything, '25025 Tower', 'acx-data', 'mail', 'RFI_1.xml')));
   });
   await test('all projects: what is new since the last report, and only new files are downloaded', async () => {
     const start = await many.call('aconex_whats_new');
@@ -527,11 +716,26 @@ const test = async (name, fn) => { await fn(); passed++; console.log(`ok   ${nam
     const news = (await many.call('aconex_whats_new')).projects.find((p) => p.project === 'Tower & Park');
     assert.equal(news.newDocuments.revisions, 1);
     assert.equal(news.newDocuments.current[0].number, 'E-1');
+    const e1 = news.newDocuments.current[0];
+    assert.deepEqual([e1.url, e1.urlNote, fileURLToPath(e1.fileUrl)], [null, 'Document links not yet supported', e1.file]);
     assert.equal(news.newMail, undefined);
     assert.equal((await many.call('aconex_whats_new', { project: 'tower' })).newDocuments.revisions, 1); // Still there until it is marked as reported.
     await finishAll({ new_files: want });
     assert.equal(m.files, files + 1);
     m.late = false;
+  });
+  await test('all projects: each project links to its own mail, with its own project ID', async () => {
+    m.second = true;
+    const r = await finishAll();
+    assert.equal(r.checked, 2, JSON.stringify(r));
+    const found = (await many.call('aconex_search_library', { kind: 'mail' })).projects;
+    const of = (name) => found.find((p) => p.project === name).results;
+    assert.deepEqual(of('Bridge').map((x) => [x.number, x.url]), [['B-1', mailLink('200', '2')]]);
+    assert(of('Tower & Park').every((x) => x.url === mailLink(x.id.slice(5), '1')), JSON.stringify(of('Tower & Park')));
+    const bridge = fs.readFileSync(path.join(everything, 'Bridge', 'acx-data', 'catalogue.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.deepEqual(bridge.map((x) => x.url), [mailLink('200', '2')]);
+    assert.equal((await many.call('aconex_read_mail', { project: 'Bridge', mail_id: '200' })).url, mailLink('200', '2'));
+    m.second = false;
   });
   await test('all projects: search and waiting on me cover every project, and a renamed folder is found', async () => {
     fs.renameSync(path.join(everything, '25025 Tower'), path.join(everything, 'Renamed'));
@@ -547,7 +751,9 @@ const test = async (name, fn) => { await fn(); passed++; console.log(`ok   ${nam
     assert.equal(r.note, undefined);
     assert.deepEqual(r.counts, { 'Mail response overdue': 27, 'Document review waiting for me': 1 });
     assert.equal(r.items[0].number, 'WF-2');
+    assert.equal(r.items[0].url, null); // A document review, not a mail.
     assert.equal(r.items[1].mailId, '10');
+    assert.equal(r.items[1].url, mailLink('10'));
     assert.match(r.next, /aconex_search_workflows.*aconex_download_workflow_files/);
     const all = await c.call('aconex_waiting_on_me', { all_projects: true });
     assert.deepEqual(all.projects.map((p) => p.project), ['Tower & Park']);
@@ -596,6 +802,7 @@ const test = async (name, fn) => { await fn(); passed++; console.log(`ok   ${nam
     assert.equal(by[11].forwards, by[10].mailNo);
     assert.equal(by[12].repliesTo, 'RFI-2');
     assert.equal(by[10].repliesTo, undefined);
+    assert.deepEqual(r.mail.map((x) => x.url), r.mail.map((x) => mailLink(x.mailId)));
     assert.match(r.note, /could not be read/); // Mail 12 is not available in the mock.
   });
   await test('directory: finds user IDs, needs a filter', async () => {
@@ -619,6 +826,7 @@ const test = async (name, fn) => { await fn(); passed++; console.log(`ok   ${nam
     const r = await c.call('aconex_save_draft', { reply_to_mail_id: '10', mail_type: 'RFI Response', subject: 'Re: A & B', body: 'Hi Tim,\n\nU < 2.0 & SHGC\nok</MailBody>\u0007', to: ['501'], attributes: [{ number: 1, values: ['cladding & roof'] }] });
     assert.equal(r.savedAsDraft, true, JSON.stringify(r));
     assert.equal(r.stillToFillIn, undefined);
+    assert.deepEqual([r.url, r.repliesTo], [null, { mailId: '10', mailNo: 'RFI/1', url: mailLink('10') }]); // No tested link for a draft, so the mail it answers.
     const p = m.posts.at(-1);
     assert.equal(p.path, '/api/projects/1/mail/10/reply');
     assert.equal(p.q.get('is_draft'), 'true');
@@ -697,10 +905,10 @@ const test = async (name, fn) => { await fn(); passed++; console.log(`ok   ${nam
     assert.equal((await c.call('aconex_status')).signedIn, false);
   });
   await test('library: sign-in running out stops the job and keeps what was collected', async () => {
-    fs.rmSync(lib('mail/RFI_1.md'));
+    fs.rmSync(lib('mail/RFI_1.xml'));
     const r = await c.call('aconex_update_library');
     assert.match(r.error, /aconex_sign_in/);
-    assert.equal(catalogue().length, 7);
+    assert.equal(catalogue().length, 8);
   });
   await test('User-Bound client: secret entered on local page, checked, encrypted, renewed', async () => {
     const ue = { ...env, ACONEX_CLIENT_ID: '' }; // Generic plugin: details come from the setup page.

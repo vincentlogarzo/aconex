@@ -9,6 +9,9 @@ const library = require('./library');
 const portfolio = require('./portfolio');
 const { search, person, attachmentsOf, mailPath, getMail, mailRecord } = require('./records');
 const { child, children, text, toObject } = require('./xml');
+const links = require('./links');
+
+const { LINK_RULE } = links;
 
 const NOT_LINKED = 'This folder is not linked to an Aconex project yet. If the user\'s request did not clearly name the project, ask them which one before anything else and wait for the answer. Then find it with aconex_list_projects, confirm it with the user, and call aconex_link_project. If the user wants one folder for several projects, use aconex_set_up_all_projects instead.';
 function notLinked(dir) {
@@ -78,15 +81,16 @@ async function keep(a, fn) {
 }
 
 // Download one at a time and stop before Claude's tool time limit, reporting what is left.
+// Each file comes back with fileUrl, and with the links of the mail or document it belongs to (it.links).
 async function downloadAll(items, dir) {
   const started = Date.now();
   const out = { folder: dir, downloaded: [], failed: [], remaining: [] };
   for (const it of items) {
-    if (it.have) { out.downloaded.push({ id: it.id, file: it.have, alreadyInLibrary: true }); continue; }
+    if (it.have) { out.downloaded.push({ id: it.id, ...it.links, file: it.have, fileUrl: links.fileUrl(it.have), alreadyInLibrary: true }); continue; }
     if (Date.now() - started > 40000) { out.remaining.push(it.id); continue; }
     try {
       const got = await api.download(it.path, it.dir || dir, it.name, it.useName);
-      out.downloaded.push({ id: it.id, ...got });
+      out.downloaded.push({ id: it.id, ...it.links, ...got, fileUrl: links.fileUrl(got.file) });
       if (it.save) await it.save(got);
     } catch (e) {
       if (e instanceof auth.SignInRequired) throw e;
@@ -115,6 +119,7 @@ async function taskCounts(projectId) {
 const named = (counts) => Object.fromEntries(counts.map((c) => [TASKS[c.type], c.count]));
 
 async function waitingOn(linked) {
+  const site = links.site();
   const counts = await taskCounts(linked.aconexProjectId);
   const items = [];
   for (const { type, count } of counts) {
@@ -125,7 +130,7 @@ async function waitingOn(linked) {
       got += list.length;
       for (const t of list) {
         const o = Object.fromEntries(t.children.map((c) => [c.name.toLowerCase(), text(c)]));
-        items.push({ waitingFor: TASKS[type], number: o.referencelabel, mailId: o.mailid, subject: o.description, from: o.assignedbyorg || o.assignedbyuser, step: o.stepname, created: o.creationdate, due: o.duedate });
+        items.push({ waitingFor: TASKS[type], number: o.referencelabel, url: links.mailUrl(site, linked.aconexProjectId, o.mailid), mailId: o.mailid, subject: o.description, from: o.assignedbyorg || o.assignedbyuser, step: o.stepname, created: o.creationdate, due: o.duedate });
       }
       if (list.length < 25) break;
     }
@@ -365,7 +370,7 @@ const tools = [
     title: 'See what changed in Aconex',
     write: true,
     local: true,
-    description: 'From the project library, list new mail, new documents and revisions, status changes, and responses due or overdue since the last report. In an all-projects folder it covers every project unless project is given. Update first with aconex_update_library or aconex_update_all_projects. Once the report is saved, call it again with reported_up_to so the next report starts from there.',
+    description: 'From the project library, list new mail, new documents and revisions, status changes, and responses due or overdue since the last report. In an all-projects folder it covers every project unless project is given. Update first with aconex_update_library or aconex_update_all_projects. Once the report is saved, call it again with reported_up_to so the next report starts from there. ' + LINK_RULE,
     props: {
       since: date('Report from this date instead of from the last report, YYYY-MM-DD.'),
       reported_up_to: { type: 'string', maxLength: 30, description: 'After the report is saved: the upTo value from this tool. Records that everything up to then has been reported.' },
@@ -394,7 +399,7 @@ const tools = [
     name: 'aconex_collect_files',
     title: 'Download files into the project library',
     write: true,
-    description: 'Download mail attachments and register documents into the project library, skipping files already there. First call it without start to see how many files and how large, and tell the user. Start only once they agree, or when a scheduled task they set up says which files to collect.',
+    description: 'Download mail attachments and register documents into the project library, skipping files already there. First call it without start to see how many files and how large, and tell the user. Start only once they agree, or when a scheduled task they set up says which files to collect. ' + LINK_RULE,
     props: {
       include: { type: 'array', items: { type: 'string', enum: ['mail_attachments', 'documents'] }, minItems: 1, maxItems: 2, description: 'Which files to collect.' },
       document_types: { type: 'array', items: { type: 'string', maxLength: 100 }, minItems: 1, maxItems: 50, description: 'Only documents of these types, for example ["Report", "Specification"].' },
@@ -412,7 +417,7 @@ const tools = [
     name: 'aconex_search_library',
     title: 'Search the project library',
     local: true,
-    description: 'Search everything already collected for this project, without contacting Aconex. Use this before searching Aconex. Covers mail text, titles, numbers and file names, not the contents of downloaded files. For a chronology, set oldest_first or read timeline.csv in the acx-data folder.',
+    description: 'Search everything already collected for this project, without contacting Aconex. Use this before searching Aconex. Covers mail text, titles, numbers and file names, not the contents of downloaded files. For a chronology, set oldest_first or read timeline.csv in the acx-data folder. ' + LINK_RULE,
     props: {
       words: { type: 'string', maxLength: 300, description: 'All of these must appear. Put exact phrases in double quotes.' },
       kind: { type: 'string', enum: ['mail', 'document'], description: 'Default both.' },
@@ -435,7 +440,7 @@ const tools = [
     name: 'aconex_waiting_on_me',
     title: 'See what is waiting on me in Aconex',
     needs: 'folder',
-    description: 'List what Aconex says the user still has to respond to, approve or review on this project, with due dates. Items may already be answered but not closed out in Aconex, so check the thread before calling one unanswered. Set all_projects to true for counts across every project.',
+    description: 'List what Aconex says the user still has to respond to, approve or review on this project, with due dates. Items may already be answered but not closed out in Aconex, so check the thread before calling one unanswered. Set all_projects to true for counts across every project. ' + LINK_RULE,
     props: { all_projects: { type: 'boolean', description: 'Give counts for each Aconex project instead of the details for this one. Default false.' } },
     project: true,
     across: async (a, { targets, missing }) => {
@@ -470,7 +475,7 @@ const tools = [
   {
     name: 'aconex_search_mail',
     title: 'Search Aconex mail',
-    description: 'Search one mailbox in one project, newest first. Returns details without the message body. Inbox and sentbox must be searched separately. threadFirstMailNo is the first mail in the thread, not necessarily the mail being answered. Use aconex_read_thread to see a whole thread. Dates are in UTC.',
+    description: 'Search one mailbox in one project, newest first. Returns details without the message body. Inbox and sentbox must be searched separately. threadFirstMailNo is the first mail in the thread, not necessarily the mail being answered. Use aconex_read_thread to see a whole thread. Dates are in UTC. ' + LINK_RULE,
     props: {
       mailbox: { type: 'string', enum: ['inbox', 'sentbox'], description: 'Default inbox.' },
       from_date: date('Sent on or after, YYYY-MM-DD.'),
@@ -487,6 +492,7 @@ const tools = [
       const { x, note } = await search(`/api/projects/${a.project_id}/mail`, params,
         'docno,subject,sentdate,fromUserDetails,mailRecipients,corrtypeid,reasonforissueid,responsedate,tostatusid,inreftomailno,allAttachmentCount',
         'docno,subject,sentdate,fromUserDetails');
+      const site = links.site();
       return {
         mailbox: params.mail_box,
         ...pageInfo(x, a),
@@ -497,6 +503,7 @@ const tools = [
           return {
             mailId: m.attrs.MailId,
             mailNo: text(m, 'MailNo'),
+            url: links.mailUrl(site, a.project_id, m.attrs.MailId),
             subject: text(m, 'Subject'),
             sent: text(m, 'SentDate'),
             type: text(m, 'CorrespondenceType'),
@@ -516,7 +523,7 @@ const tools = [
   {
     name: 'aconex_read_mail',
     title: 'Read an Aconex mail',
-    description: 'Read one mail in full, from the project library if it is there, otherwise from Aconex: body text, sender and recipients with user IDs, response due date, form fields, and the attachment list with attachment IDs.',
+    description: 'Read one mail in full, from the project library if it is there, otherwise from Aconex: body text, sender and recipients with user IDs, response due date, form fields, and the attachment list with attachment IDs. ' + LINK_RULE,
     props: {
       mail_id: mailId,
       latest: { type: 'boolean', description: 'Set true to read it from Aconex again, for example to check the latest status. Default false: a mail already in the project library is read from there.' },
@@ -528,14 +535,23 @@ const tools = [
       let rec;
       let body;
       if (saved) {
-        const { id: _id, kind: _kind, number, date: sent, textPath: _textPath, collected: _collected, changed: _changed, mailboxes: _mailboxes, ...rest } = saved.rec;
-        rec = { mailId: a.mail_id, mailNo: number, sent, ...rest };
+        const { id: _id, kind: _kind, number, date: sent, textPath: _textPath, mailFormat: _format, htmlLinks: _links, sourceSha256: _sha, collected: _collected, changed: _changed, mailboxes: _mailboxes, url: _url, fileUrl: _fileUrl, ...rest } = saved.rec;
+        rec = { mailId: a.mail_id, mailNo: number, ...library.linksOf(a.folder, saved.rec), sent, ...rest };
         body = saved.body;
       } else {
         const m = await getMail(a);
-        ({ body, ...rec } = mailRecord(m));
+        const { body: fromAconex, mailId, mailNo, ...rest } = mailRecord(m);
+        rec = { mailId, mailNo, url: links.mailUrl(links.site(), a.project_id, mailId), ...rest };
+        body = fromAconex;
         if (!rec.confidential) await keep(a, (records) => { library.addMail(a.folder, records, a.project_id, m); });
       }
+      // An attached mail links to that mail, and a downloaded file to its copy here.
+      const site = links.site();
+      rec.attachments = rec.attachments?.map((x) => {
+        const file = x.file && library.located(a.folder, x.file);
+        const { fileUrl: _f, ...plain } = x;
+        return { ...plain, ...(x.kind === 'mail' && { url: links.mailUrl(site, a.project_id, x.mailId) }), ...(file && { fileUrl: links.fileUrl(file) }) };
+      });
       const from = a.body_offset || 0;
       const end = from + 20000;
       return { ...rec, readFrom: saved ? 'Project library. Statuses are as of the last library update. Set latest to true to check Aconex now.' : 'Aconex', body: body.slice(from, end), nextBodyOffset: body.length > end ? end : undefined };
@@ -544,7 +560,7 @@ const tools = [
   {
     name: 'aconex_read_thread',
     title: 'Read an Aconex mail thread',
-    description: 'Show every mail in a thread that the user can see, oldest first, and which mail each one replies to or forwards. Give any mail in the thread. Use aconex_read_mail for the full text of one.',
+    description: 'Show every mail in a thread that the user can see, oldest first, and which mail each one replies to or forwards. Give any mail in the thread. Use aconex_read_mail for the full text of one. ' + LINK_RULE,
     props: { mail_id: mailId },
     required: ['mail_id'],
     run: async (a) => {
@@ -566,11 +582,13 @@ const tools = [
         try { details.set(o.id, await getMail({ ...a, mail_id: o.id })); } catch (e) { if (e instanceof auth.SignInRequired) throw e; }
       }
       const no = (i) => text(details.get(i), 'MailNo') || i;
+      const site = links.site();
       const mail = order.map((o) => {
         const m = details.get(o.id);
         return {
           mailId: o.id,
           mailNo: text(m, 'MailNo'),
+          url: links.mailUrl(site, a.project_id, o.id),
           type: text(m, 'CorrespondenceType'),
           subject: text(m, 'Subject'),
           sent: text(m, 'SentDate'),
@@ -627,7 +645,7 @@ const tools = [
     name: 'aconex_save_draft',
     title: 'Save a draft in Aconex',
     write: true,
-    description: "Save a new mail, reply or forward to the user's own Aconex Drafts. It is never sent: the user reviews it and sends it in Aconex. Show the user the text and recipients and get their agreement first. Call aconex_draft_options first for the mail type and required fields. Files cannot be attached here, so tell the user which ones to attach in Aconex. To change a draft made from this folder, give its draft_id and the complete new content: this replaces the draft, including any edits made in Aconex.",
+    description: "Save a new mail, reply or forward to the user's own Aconex Drafts. It is never sent: the user reviews it and sends it in Aconex. Show the user the text and recipients and get their agreement first. Call aconex_draft_options first for the mail type and required fields. Files cannot be attached here, so tell the user which ones to attach in Aconex. To change a draft made from this folder, give its draft_id and the complete new content: this replaces the draft, including any edits made in Aconex. " + LINK_RULE,
     props: {
       reply_to_mail_id: { ...id, description: 'For a reply: the exact mail being answered.' },
       forward_mail_id: { ...id, description: 'For a forward: the mail being forwarded.' },
@@ -670,10 +688,17 @@ const tools = [
       record.drafts = record.drafts.filter((d) => d.id !== a.draft_id && d.id !== draftId);
       record.drafts.push({ id: draftId, subject: a.subject, ...target, saved: new Date().toISOString() });
       folder.writeRecord(a.folder, record);
+      const site = links.site();
+      const known = library.load(a.folder);
+      const mailLink = (id) => id && { mailId: id, mailNo: known.get(`mail:${id}`)?.number, url: links.mailUrl(site, a.project_id, id) };
       return {
         savedAsDraft: true,
         sent: false,
         draftId,
+        url: null,
+        urlNote: 'A draft has no tested link. It is in Aconex under Mail > Drafts.',
+        repliesTo: mailLink(target.replyTo) || undefined,
+        forwards: mailLink(target.forward) || undefined,
         stillToFillIn: missing.length ? missing : undefined,
         next: 'Tell the user the draft is in Aconex under Mail > Drafts, and that they need to review it, attach any files and send it themselves.',
       };
@@ -683,7 +708,7 @@ const tools = [
     name: 'aconex_download_mail_attachments',
     title: 'Download Aconex mail attachments',
     write: true,
-    description: 'Save file attachments from one mail inside the project folder. Files already in the project library are not downloaded again. Downloads all of them unless attachment_ids is given. Returns the saved file paths.',
+    description: 'Save file attachments from one mail inside the project folder. Files already in the project library are not downloaded again. Downloads all of them unless attachment_ids is given. Returns the saved file paths. ' + LINK_RULE,
     props: {
       mail_id: mailId,
       attachment_ids: { type: 'array', items: id, maxItems: 100, description: 'Optional attachmentId values from aconex_read_mail.' },
@@ -697,15 +722,19 @@ const tools = [
       const wanted = a.attachment_ids?.length ? a.attachment_ids : files.map((f) => f.attachmentId);
       const unknown = wanted.filter((w) => !files.some((f) => f.attachmentId === w));
       if (unknown.length) throw new Error(`This mail has no file attachment with ID ${unknown.join(', ')}.`);
+      const mailNo = text(m, 'MailNo');
+      const url = links.mailUrl(links.site(), a.project_id, a.mail_id);
       const skipped = all.filter((f) => f.kind === 'mail' || !f.attachmentId).map((f) => ({
         name: f.fileName || f.subject,
         mailId: f.mailId,
+        url: f.kind === 'mail' ? links.mailUrl(links.site(), a.project_id, f.mailId) : undefined,
         reason: f.kind === 'mail' ? 'This is another mail. Open it with aconex_read_mail.' : 'Confidential: Aconex does not make this file available to you.',
       }));
-      const dir = api.targetDir(a.folder, `mail/${a.subfolder || (text(m, 'MailNo') || a.mail_id).replace(/[\\/]/g, '_')}`);
+      const dir = api.targetDir(a.folder, `mail/${a.subfolder || (mailNo || a.mail_id).replace(/[\\/]/g, '_')}`);
       const had = library.load(a.folder).get(`mail:${a.mail_id}`)?.attachments || [];
       const items = files.filter((f) => wanted.includes(f.attachmentId)).map((f) => ({
         id: f.attachmentId,
+        links: { url },
         have: library.located(a.folder, had.find((h) => h.attachmentId === f.attachmentId)?.file),
         save: (got) => keep(a, async (records) => {
           const r = records.get(`mail:${a.mail_id}`) || (text(m, 'ConfidentialFlag') === '1' ? null : library.addMail(a.folder, records, a.project_id, m));
@@ -715,13 +744,13 @@ const tools = [
         name: f.fileName || `attachment-${f.attachmentId}`,
         path: `${mailPath(a)}/attachments/${f.attachmentId}`,
       }));
-      return { ...(await downloadAll(items, dir)), skipped: skipped.length ? skipped : undefined };
+      return { mailId: a.mail_id, mailNo, url, ...(await downloadAll(items, dir)), skipped: skipped.length ? skipped : undefined };
     },
   },
   {
     name: 'aconex_search_documents',
     title: 'Search the Aconex document register',
-    description: "Search the organisation's document register (the Documents tab) in one project, most recently registered first. Latest revisions only unless include_history is true. Dates are in UTC.",
+    description: "Search the organisation's document register (the Documents tab) in one project, most recently registered first. Latest revisions only unless include_history is true. Dates are in UTC. " + LINK_RULE,
     props: {
       from_date: date('Registered or updated on or after, YYYY-MM-DD.'),
       to_date: date('Registered or updated on or before, YYYY-MM-DD.'),
@@ -736,14 +765,23 @@ const tools = [
       const { x, note } = await search(`/api/projects/${a.project_id}/register`, params,
         'docno,title,revision,statusid,doctype,discipline,author,registered,revisiondate,filename,fileSize,versionnumber,current',
         'docno,title,revision,registered,filename');
-      return { ...pageInfo(x, a), note, documents: children(child(x, 'SearchResults'), 'Document').map(toObject) };
+      const site = links.site();
+      const known = library.load(a.folder);
+      return {
+        ...pageInfo(x, a),
+        note,
+        documents: children(child(x, 'SearchResults'), 'Document').map((d) => {
+          const file = library.located(a.folder, known.get(`document:${d.attrs.DocumentId}`)?.file);
+          return { ...toObject(d), ...links.documentLinks(site, a.project_id, d.attrs.DocumentId), fileUrl: links.fileUrl(file) };
+        }),
+      };
     },
   },
   {
     name: 'aconex_download_documents',
     title: 'Download Aconex documents',
     write: true,
-    description: 'Save files from the document register inside the project folder. Files already in the project library are not downloaded again. Returns the saved file paths.',
+    description: 'Save files from the document register inside the project folder. Files already in the project library are not downloaded again. Returns the saved file paths. ' + LINK_RULE,
     props: {
       document_ids: { type: 'array', items: id, minItems: 1, maxItems: 50, description: 'DocumentId values from aconex_search_documents.' },
       marked_up: { type: 'boolean', description: 'Download the marked-up PDF instead of the original. Default false.' },
@@ -753,6 +791,7 @@ const tools = [
     run: (a) => downloadAll(
       a.document_ids.map((d) => ({
         id: d,
+        links: { number: library.load(a.folder).get(`document:${d}`)?.number, ...links.documentLinks(links.site(), a.project_id, d) },
         have: a.marked_up ? undefined : library.located(a.folder, library.load(a.folder).get(`document:${d}`)?.file),
         save: a.marked_up ? undefined : (got) => keep(a, async (records) => { const r = records.get(`document:${d}`); if (r) await library.recordFile(a.folder, r, r, got); }),
         name: `document-${d}`, path: `/api/projects/${a.project_id}/register/${d}${a.marked_up ? '/markedup' : ''}`,

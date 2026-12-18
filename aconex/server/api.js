@@ -64,11 +64,14 @@ async function request(method, urlPath, params, { accept = 'application/xml', ti
 const get = (urlPath, params, opts) => request('GET', urlPath, params, opts);
 
 async function readXml(res) {
-  const body = (await res.text()).replace(/^﻿/, '').trimStart();
+  const raw = await res.text();
+  const body = raw.replace(/^﻿/, '').trimStart();
   if (!body.startsWith('<') || /^<(!doctype )?html/i.test(body)) {
     throw new AconexError('Aconex returned something other than data, possibly a sign-in or maintenance page. Try again later.');
   }
-  return parseXml(body);
+  const x = parseXml(body);
+  Object.defineProperty(x, 'raw', { value: raw }); // Exactly as Aconex sent it, for keeping as the record.
+  return x;
 }
 
 const getXml = async (urlPath, params, opts) => readXml(await get(urlPath, params, opts));

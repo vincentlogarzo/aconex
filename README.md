@@ -17,7 +17,7 @@ Lets Claude collect a project's Aconex mail and document details into a local li
 | `aconex/` | The plugin |
 | `test/` | Tests against a simulated Aconex. Nothing real is contacted |
 | `scripts/` | Builds the zip and checks a release |
-| `docs/` | Instructions for detailed RFI tracking on one project |
+| `docs/` | Instructions for detailed RFI tracking on one project, and checks to run by hand in Claude |
 
 ## Change and release
 

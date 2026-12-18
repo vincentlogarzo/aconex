@@ -221,8 +221,9 @@ function whatsNew(dir, linked, since, limit) {
   const newest = (a, b) => (b.date || '').localeCompare(a.date || '');
   const mail = all.filter((r) => r.kind === 'mail').sort(newest);
   const docs = all.filter((r) => r.kind === 'document').sort(newest);
+  const link = (r) => { const { url, urlNote, fileUrl } = library.linksOf(dir, r, meta); return { url, urlNote, fileUrl }; };
 
-  const newMail = some(mail.filter(isNew).map((r) => ({ number: r.number, mailId: r.mailId, type: r.type, subject: r.subject, from: who(r.from), sent: r.date, responseDue: r.responseDue, status: r.status, attachments: r.attachments?.length || undefined })), limit);
+  const newMail = some(mail.filter(isNew).map((r) => ({ number: r.number, ...link(r), mailId: r.mailId, type: r.type, subject: r.subject, from: who(r.from), sent: r.date, responseDue: r.responseDue, status: r.status, attachments: r.attachments?.length || undefined })), limit);
   const fresh = docs.filter(isNew);
   const groups = new Map();
   for (const r of fresh) {
@@ -231,16 +232,16 @@ function whatsNew(dir, linked, since, limit) {
     g.revisions++;
     groups.set(k, g);
   }
-  const listed = some(fresh.filter((r) => r.current !== false).map((r) => ({ number: r.number, revision: r.revision, title: r.title, type: r.type, status: r.status, company: r.author, registered: r.date, firstIssue: !(r.version > 1) || undefined, file: library.located(dir, r.file) })), limit);
+  const listed = some(fresh.filter((r) => r.current !== false).map((r) => ({ number: r.number, revision: r.revision, ...link(r), title: r.title, type: r.type, status: r.status, company: r.author, registered: r.date, firstIssue: !(r.version > 1) || undefined, file: library.located(dir, r.file) })), limit);
   const changes = some([...mail, ...docs].flatMap((r) => (r.statusHistory || []).filter((h) => h.noticed > from && !(r.kind === 'document' && r.current === false))
-    .map((h) => ({ number: r.number, revision: r.revision, title: r.subject || r.title, from: h.from, to: h.to, noticed: h.noticed })))
+    .map((h) => ({ number: r.number, revision: r.revision, ...link(r), title: r.subject || r.title, from: h.from, to: h.to, noticed: h.noticed })))
     .sort((a, b) => b.noticed.localeCompare(a.noticed)), limit);
 
   // Mail with a response date that Aconex does not show as answered or closed.
   const done = /^(n\/a|responded|closed)/i;
   const soon = new Date(Date.now() + 7 * DAY).toISOString();
   const open = mail.filter((r) => r.responseDue && !r.closedOut && !done.test(r.status || ''));
-  const row = (r) => ({ number: r.number, mailId: r.mailId, type: r.type, subject: r.subject, due: r.responseDue, status: r.status, from: who(r.from), owedBy: [...new Set((r.to || []).filter((p) => p.status && !done.test(p.status)).map((p) => p.organisation || p.name))].join('; ') || undefined });
+  const row = (r) => ({ number: r.number, ...link(r), mailId: r.mailId, type: r.type, subject: r.subject, due: r.responseDue, status: r.status, from: who(r.from), owedBy: [...new Set((r.to || []).filter((p) => p.status && !done.test(p.status)).map((p) => p.organisation || p.name))].join('; ') || undefined });
   const overdue = open.filter((r) => r.responseDue < now()).sort((a, b) => b.responseDue.localeCompare(a.responseDue));
   const overdueRows = some(overdue.map(row), limit);
 

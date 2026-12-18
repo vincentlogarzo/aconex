@@ -65,4 +65,5 @@ Answer with the guide below, adapted as follows:
 
 - Claude cannot send mail, approve, review or upload anything in Aconex. Drafts wait in **Mail > Drafts** for you to check and send.
 - Files are saved in the project's Aconex folder on your computer. Mail and documents marked confidential are left out.
+- Mail numbers in Claude's answers are links: click one to open that mail in Aconex. Documents are not linked to Aconex yet. Once downloaded, they link to the copy on your computer.
 - Sign-in lasts 7 days and renews itself when you use Claude.

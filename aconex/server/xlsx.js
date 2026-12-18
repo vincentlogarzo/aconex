@@ -68,21 +68,26 @@ const RELS = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const STYLE = { header: 1, date: 2, datetime: 3, number: 0, link: 4, wrap: 5 };
 
 // A sheet is { name, columns: [{ title, width, type }], rows: [[value, ...]] }.
-// Types: text (default), date, datetime, number, link and wrap. A link is a path relative to the workbook.
+// Types: text (default), date, datetime, number, link, url and wrap. A link is a path relative to the workbook,
+// shown by its file name. A url is { text, href }: the text, linked to the web address href if there is one.
 function sheetXml(sheet) {
   const links = [];
   const cell = (ref, value, type) => {
+    if (type === 'url') return value?.href ? linked(ref, value.text || value.href, value.href) : cell(ref, value?.text);
     if (value === undefined || value === null || value === '') return '';
     if (type === 'date' || type === 'datetime') {
       const n = serial(value);
       if (n !== undefined) return `<c r="${ref}" s="${STYLE[type]}"><v>${type === 'date' ? Math.floor(n) : n}</v></c>`;
     }
     if (type === 'number' && Number.isFinite(value)) return `<c r="${ref}"><v>${value}</v></c>`;
-    const linked = type === 'link' && links.length < 60000; // Excel allows 65,530 on a sheet.
-    if (linked) links.push([ref, value]);
-    const style = type === 'link' && !linked ? 0 : STYLE[type] || 0;
-    const shown = type === 'link' ? value.split('/').pop() : String(value);
-    return `<c r="${ref}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(shown.slice(0, 32000))}</t></is></c>`;
+    if (type === 'link') return linked(ref, value.split('/').pop(), value.split('/').map(encodeURIComponent).join('/'));
+    return textCell(ref, value, STYLE[type] || 0);
+  };
+  const textCell = (ref, value, style) => `<c r="${ref}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(String(value).slice(0, 32000))}</t></is></c>`;
+  const linked = (ref, shown, target) => {
+    if (links.length >= 60000) return textCell(ref, shown, 0); // Excel allows 65,530 on a sheet.
+    links.push([ref, target]);
+    return textCell(ref, shown, STYLE.link);
   };
   const row = (n, values, type) => `<row r="${n}">${values.map((v, i) => cell(`${column(i)}${n}`, v, type(i))).join('')}</row>`;
   const rows = [row(1, sheet.columns.map((c) => c.title), () => 'header'), ...sheet.rows.map((r, i) => row(i + 2, r, (c) => sheet.columns[c].type))];
@@ -94,9 +99,8 @@ function sheetXml(sheet) {
     + (sheet.plain ? '' : `<autoFilter ref="${range}"/>`)
     + (links.length ? `<hyperlinks>${links.map(([ref], i) => `<hyperlink ref="${ref}" r:id="rId${i + 1}"/>`).join('')}</hyperlinks>` : '')
     + '</worksheet>';
-  const target = (p) => escapeXml(p.split('/').map(encodeURIComponent).join('/'));
   const rels = links.length
-    ? `${HEAD}<Relationships xmlns="${RELS}">${links.map(([, p], i) => `<Relationship Id="rId${i + 1}" Type="${REL}/hyperlink" Target="${target(p)}" TargetMode="External"/>`).join('')}</Relationships>`
+    ? `${HEAD}<Relationships xmlns="${RELS}">${links.map(([, target], i) => `<Relationship Id="rId${i + 1}" Type="${REL}/hyperlink" Target="${escapeXml(target)}" TargetMode="External"/>`).join('')}</Relationships>`
     : '';
   return { xml, rels };
 }

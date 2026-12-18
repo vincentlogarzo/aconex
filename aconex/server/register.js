@@ -13,6 +13,8 @@ const order = new Intl.Collator('en', { numeric: true });
 const compare = (a, b) => order.compare(a || '', b || '');
 
 const KIND = { file: 'File', document: 'Register document', mail: 'Attached mail' };
+// A number that opens the mail or document in Aconex, when the library has a link for it.
+const linkTo = (text, href) => ({ text, href });
 
 function build(records, meta) {
   const all = [...records.values()];
@@ -40,7 +42,7 @@ function build(records, meta) {
 
   const custom = [...new Set(docs.flatMap((d) => Object.keys(d.custom || {})))].sort(compare);
   const documentColumns = [
-    col('Document no', 28, (d) => d.number),
+    col('Document no', 28, (d) => linkTo(d.number, d.url), 'url'),
     col('Title', 50, (d) => d.title),
     col('Revision', 10, (d) => d.revision),
     col('Version', 9, (d) => d.version, 'number'),
@@ -77,7 +79,7 @@ function build(records, meta) {
 
   const attachments = mail.flatMap((m) => (m.attachments || []).map((x) => ({ m, x, d: x.inRegister && records.get(x.inRegister) })));
   const attachmentColumns = [
-    col('Mail no', 24, ({ m }) => m.number),
+    col('Mail no', 24, ({ m }) => linkTo(m.number, m.url), 'url'),
     col('Mail type', 24, ({ m }) => m.type),
     col('Mail subject', 44, ({ m }) => m.subject),
     col('Mail sent', 17, ({ m }) => m.date, 'datetime'),
@@ -86,7 +88,7 @@ function build(records, meta) {
     col('File name', 46, ({ x }) => x.fileName || (x.kind === 'mail' ? x.mailNo : undefined)),
     col('File type', 11, ({ x }) => ext(x.fileName)),
     col('Size (MB)', 11, ({ x }) => megabytes(x.bytes), 'number'),
-    col('Document no', 28, ({ x }) => x.documentNo),
+    col('Document no', 28, ({ x, d }) => linkTo(x.documentNo, x.url || d?.url), 'url'),
     col('Title', 44, ({ x }) => x.title || (x.kind === 'mail' ? x.subject : undefined)),
     col('Revision attached', 18, ({ x }) => x.revision),
     col('Revision date', 15, ({ x }) => x.revisionDate, 'date'),
@@ -95,13 +97,13 @@ function build(records, meta) {
     col('Latest revision', 16, ({ d }) => d && !d.confidential ? latest(d).revision : undefined),
     col('Still current', 13, ({ d }) => d && yesNo(d.current)),
     col('Downloaded file', 34, ({ x, d }) => x.file || d?.file, 'link'),
-    col('Mail text', 26, ({ m }) => m.textPath, 'link'),
+    col('Mail page (local)', 26, ({ m }) => m.htmlPath || m.textPath, 'link'),
     col('Attachment ID', 22, ({ x }) => x.attachmentId || x.mailId),
     col('Mail ID', 14, ({ m }) => m.mailId),
   ];
 
   const mailColumns = [
-    col('Mail no', 24, (m) => m.number),
+    col('Mail no', 24, (m) => linkTo(m.number, m.url), 'url'),
     col('Type', 24, (m) => m.type),
     col('Subject', 50, (m) => m.subject),
     col('Sent', 17, (m) => m.date, 'datetime'),
@@ -113,7 +115,7 @@ function build(records, meta) {
     col('Reason for issue', 20, (m) => m.reason),
     col('First mail in thread', 24, (m) => m.threadFirstMailNo),
     col('Attachments', 13, (m) => (m.attachments || []).length, 'number'),
-    col('Mail text', 26, (m) => m.textPath, 'link'),
+    col('Mail page (local)', 26, (m) => m.htmlPath || m.textPath, 'link'),
     col('Mail ID', 14, (m) => m.mailId),
     col('Thread ID', 14, (m) => m.threadId),
   ];
@@ -130,6 +132,7 @@ function build(records, meta) {
     ['Confidential items left out', all.filter((r) => r.confidential).length],
     ['Using this file', 'It is rebuilt at every library update, so keep your own notes in another file. Close it before updating.'],
     ['Times', 'Local time of the computer that made this file.'],
+    ['Links', `${docs.some((d) => d.url) ? 'Mail and document numbers open them' : 'Mail numbers open the mail'} in Aconex. "Mail page (local)" and "Downloaded file" open the copies in this folder.`],
   ];
   return workbook([
     sheet('Documents', documentColumns, current),

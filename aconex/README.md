@@ -87,10 +87,18 @@ The library is a local copy of the project's mail text and document register, wi
 
 It is saved in the `acx-data` folder inside the project folder:
 
-- `Aconex register.xlsx`: every detail Aconex gives for each document, on separate sheets for current documents, all revisions, mail attachments and mail. It includes the project's own custom fields.
+- `Aconex register.xlsx`: every detail Aconex gives for each document, on separate sheets for current documents, all revisions, mail attachments and mail. It includes the project's own custom fields. Mail numbers open the mail in Aconex.
 - `timeline.csv`: every dated event in order. Opens in Excel.
 - `catalogue.jsonl`: the index, for other tools to read. `README.md` beside it explains the format.
-- `mail` and `docs`: the mail text and downloaded files.
+- `mail` and `docs`: the mail and downloaded files. Each mail is saved two ways, and nothing is converted:
+  - `<mail number>.xml`: the mail exactly as Aconex returned it, every detail plus the body as HTML. Its SHA-256 is in `catalogue.jsonl`.
+  - `<mail number>.html`: the same mail to open in a browser, with its details on top and the body as Aconex holds it, pictures included.
+
+  Attachments are saved in a `<mail number>` folder, exactly as Aconex holds them. A picture pasted into a mail is either inside its HTML or one of these attachments, and the `.html` shows it in place once downloaded.
+
+The `.html` is laid out by the plugin, so Aconex's own print of the mail may look different. Keep the `.xml` as the source.
+
+Mail collected by version 0.8.4 or earlier, which was saved as `.md` text, is collected once more at the next update and saved as above, and its `.md` is removed. Transmittals those versions left out are checked again, because a pasted screenshot was taken for a signature logo. That update takes longer than usual.
 
 The spreadsheet and timeline are rebuilt at every update. Close them in Excel first, and keep your own notes in another file.
 
@@ -145,6 +153,7 @@ Name the Aconex project in your request, for example "For 25025 Tower, ...". If 
 
 - **Sign-in lasts 7 days** and renews itself when Claude is used. After a week away, sign in again. User-Bound clients have no such limit.
 - **Waiting on you** comes from Aconex. Some items may already be answered but not closed out.
+- **Links**: mail numbers in Claude's answers, in `catalogue.jsonl`, `timeline.csv` and the spreadsheet open the mail in Aconex, on the Aconex site you sign in to. You still need access to the mail in Aconex. Documents are not linked to Aconex yet, because no document link has been tested. Once downloaded, they link to the file on your computer. The library itself holds only relative paths, so it works for everyone who opens a shared folder, such as one on OneDrive.
 - **Scheduled tasks** that use this plugin must run in the project folder, or name its full path in their prompt. They run only while your computer is awake and Claude is open.
 - **Saved details** are in `.aconex-connector` in your user folder. On Windows the Client ID and sign-in are encrypted to your Windows account. On a Mac they are files only your account can read. Delete that folder to disconnect this computer.
 - **Limits**: 500 MB per file. Aconex allows 5 requests a second across your whole organisation. The plugin makes about 3, so colleagues should schedule their checks at different times.

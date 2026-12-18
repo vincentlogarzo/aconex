@@ -53,10 +53,11 @@ const SUBJECT_SAYS = /\?|\b(no longer|not (for|to)|do not|supersed\w*|void|withd
 const isTransmittal = (rec) => /transmittal/i.test(rec.type || '');
 
 // Every attachment must be covered elsewhere, or leaving the mail out would lose it.
+// A loose file never is, even image001.png: that is often a screenshot, not a signature logo.
 function covered(x) {
   if (x.kind === 'document') return !!x.inRegister;
   if (x.kind === 'mail') return /transmit/i.test(x.mailNo || '');
-  return /^image\d+\.(png|jpe?g|gif|bmp)$/i.test(x.fileName || '');
+  return false;
 }
 
 function canIgnore(rec, body) {
